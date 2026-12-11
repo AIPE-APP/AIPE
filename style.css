@@ -1,4 +1,4 @@
-/* CHARTE GRAPHIQUE OFFICIELLE AIPE FERRIÈRES-EN-BRIE (V9) */
+/* CHARTE GRAPHIQUE OFFICIELLE AIPE FERRIÈRES-EN-BRIE (V10) */
 :root {
   --primary: #008FA3;
   --primary-dark: #006B7A;
@@ -755,8 +755,8 @@ body {
   background: #FFFFFF;
   border-top: 1px solid var(--border);
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  padding: 6px 4px 10px;
+  grid-template-columns: repeat(7, 1fr);
+  padding: 6px 2px 10px;
   z-index: 50;
   box-shadow: 0 -2px 12px rgba(0, 107, 122, 0.08);
 }
@@ -770,8 +770,152 @@ body {
   gap: 2px;
   color: var(--text-muted);
   cursor: pointer;
-  padding: 4px 2px;
+  padding: 4px 1px;
+  min-width: 0;
 }
 .nav-item.active { color: var(--primary); font-weight: 800; }
-.nav-icon { font-size: 1.25rem; line-height: 1.1; }
-.nav-label { font-size: 0.72rem; font-weight: 700; }
+.nav-icon { font-size: 1.15rem; line-height: 1.1; }
+.nav-label {
+  font-size: 0.65rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+@media (min-width: 600px) {
+  .nav-icon { font-size: 1.25rem; }
+  .nav-label { font-size: 0.75rem; }
+}
+
+
+/* Bouton secondaire clair dans le Hero Accueil */
+.btn-hero-outline {
+  background: #FFFFFF;
+  color: var(--primary-dark);
+  border: 1.5px solid var(--primary);
+  padding: 9px 14px;
+  border-radius: 12px;
+  font-weight: 700;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+/* ================= ONGLET L'ÉQUIPE (FORMAT PHOTO D'IDENTITÉ) ================= */
+.equipe-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+@media (min-width: 680px) {
+  .equipe-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+.member-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.member-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+}
+/* Format photo d'identité compact (ratio portrait 35x45mm -> 72x92px) */
+.rpe-id-photo {
+  width: 72px;
+  height: 92px;
+  border-radius: 12px;
+  object-fit: cover;
+  object-position: center top;
+  flex-shrink: 0;
+  border: 2px solid var(--primary-light);
+  background: var(--primary-light);
+  box-shadow: 0 2px 8px rgba(0, 107, 122, 0.12);
+}
+.rpe-id-photo.placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.9rem;
+  color: var(--primary);
+  font-weight: 800;
+}
+.member-info {
+  flex: 1;
+  min-width: 0;
+}
+.member-name {
+  font-size: 1.02rem;
+  font-weight: 800;
+  color: var(--text);
+  line-height: 1.25;
+  margin-bottom: 4px;
+}
+.member-ecole {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--primary-dark);
+  margin-top: 5px;
+}
+.member-desc {
+  font-size: 0.86rem;
+  color: var(--text);
+  margin-top: 8px;
+  line-height: 1.45;
+}
+.member-missions {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  background: #F4FAFC;
+  padding: 6px 9px;
+  border-radius: 8px;
+  margin-top: 8px;
+}
+.rpe-photo-uploader {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+/* ================= ONGLET MENU HEBDOMADAIRE ================= */
+.menu-sheet-card {
+  background: #FFFFFF;
+  border: 1.5px solid #BDE2EA;
+  border-radius: 18px;
+  padding: 14px;
+  box-shadow: var(--shadow);
+  text-align: center;
+}
+.menu-week-banner {
+  display: inline-block;
+  background: var(--accent-orange-bg);
+  color: #A65205;
+  font-weight: 800;
+  font-size: 0.84rem;
+  padding: 5px 12px;
+  border-radius: 999px;
+  margin-bottom: 10px;
+}
+.menu-poster-img {
+  width: 100%;
+  max-width: 560px;
+  height: auto;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  display: block;
+  margin: 0 auto;
+  cursor: zoom-in;
+}
+.menu-meta-date {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin-top: 10px;
+}

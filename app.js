@@ -1,6 +1,6 @@
 /**
- * CONFIGURATION DE L'APPLICATION AIPE FERRIÈRES-EN-BRIE (V9)
- * Renseignez ci-dessous l'URL /exec de votre déploiement Google Apps Script :
+ * CONFIGURATION DE L'APPLICATION AIPE FERRIÈRES-EN-BRIE (V10)
+ * URL /exec de votre déploiement Google Apps Script :
  */
 const API_URL = "https://script.google.com/macros/s/AKfycbyOkbHVL8dKjeQKUttSy2OkCkTk3JqhG_TiiD6cYV9a3fkso3_DDkYyjWUxMgIcS1AdCw/exec";
 
@@ -32,26 +32,22 @@ const JOURS_FERIES = {
   "2027-08-15": "Assomption"
 };
 
-// Données initiales de démonstration (affichées tant que API_URL n'est pas connecté ou pendant le chargement)
+// Données initiales de repli (affichées brièvement pendant la synchronisation avec Google Sheets)
 const DEMO_DATA = {
   conseilMois: DEFAULT_CONSEIL_MOIS,
+  menuSemaine: {
+    titre: "",
+    imageUrl: "",
+    dateMaj: ""
+  },
   actualites: [
     {
       ID: "1",
       Titre: "Menus de la cantine scolaire",
-      Contenu: "Retrouvez chaque semaine les menus de la restauration scolaire du groupe scolaire de la Taffarette publiés sur notre page Instagram @aipe.77164 et sur le Portail Famille de la mairie.",
+      Contenu: "Retrouvez chaque semaine les menus de la restauration scolaire du groupe scolaire de la Taffarette dans l'onglet Menu et sur notre page Instagram @aipe.77164.",
       Categorie: "Cantine / Menus",
       Date_Publication: "2026-12-07",
       Auteur_RPE: "Équipe AIPE",
-      Statut: "Actif"
-    },
-    {
-      ID: "2",
-      Titre: "Adhésions AIPE 2026-2027 ouvertes sur HelloAsso",
-      Contenu: "Soutenez les actions et les projets pédagogiques de nos écoles (sorties, spectacles, cadeaux de fin d'année en GS et CM2) en adhérant en ligne en quelques clics.",
-      Categorie: "Événement AIPE",
-      Date_Publication: "2026-12-01",
-      Auteur_RPE: "Bureau AIPE",
       Statut: "Actif"
     }
   ],
@@ -77,7 +73,7 @@ const DEMO_DATA = {
       Theme: "Harcèlement",
       Niveau: "Tous niveaux",
       Titre_Fiche: "Repérer les signaux faibles et ouvrir le dialogue",
-      Contenu_Adulte_Enfant: "Un enfant victime de moqueries répétées ou d'isolement n'ose pas toujours en parler spontanément. Privilégiez des questions ouvertes (« Avec qui as-tu joué à la récréation aujourd'hui ? ») et alertez rapidement l'enseignant ou les RPE en cas de doute.",
+      Contenu_Adulte_Enfant: "Un enfant victime de moqueries répétées ou d'isolement n'ose pas toujours en parler spontanément. Privilégiez des questions ouvertes et alertez rapidement l'enseignant ou les RPE en cas de doute.",
       Ressource_Livre_Lien: "Numéro national d'aide : 3018 (gratuit, anonyme et confidentiel)",
       Statut: "Actif",
       Auteur_RPE: "Équipe AIPE"
@@ -93,24 +89,7 @@ const DEMO_DATA = {
       Auteur_RPE: "Équipe AIPE"
     }
   ],
-  faq: [
-    {
-      ID: "1",
-      Categorie: "Association",
-      Question: "Comment adhérer à l'AIPE ou devenir parent bénévole ?",
-      Reponse: "Vous pouvez adhérer directement en ligne via notre formulaire HelloAsso (rubrique L'AIPE) ou nous écrire à aipe.ferrieres@gmail.com pour donner un coup de main ponctuel lors des événements.",
-      Ressource_Lien: HELLOASSO_URL,
-      Statut: "Actif"
-    },
-    {
-      ID: "2",
-      Categorie: "Restauration",
-      Question: "Où consulter les menus de la cantine ?",
-      Reponse: "Les menus de la semaine sont partagés régulièrement sur le compte Instagram @aipe.77164 ainsi que sur l'espace famille de la mairie de Ferrières-en-Brie.",
-      Ressource_Lien: "https://www.instagram.com/aipe.77164/",
-      Statut: "Actif"
-    }
-  ],
+  faq: [],
   ecoles: [
     {
       ID: "1",
@@ -132,7 +111,8 @@ const DEMO_DATA = {
       Presentation: "Parents bénévoles engagés depuis 1989 pour faire le lien entre les familles, les équipes enseignantes et la mairie.",
       Contact_Email: "aipe.ferrieres@gmail.com",
       Missions_Projets: "Conseils d'école, commissions restauration, carnaval, fête des écoles, cadeaux GS & CM2.",
-      Statut: "Actif"
+      Statut: "Actif",
+      Photo_Url: ""
     }
   ]
 };
@@ -151,7 +131,7 @@ let uploadedPrevImages = [];
 
 // ================= INITIALISATION =================
 document.addEventListener("DOMContentLoaded", () => {
-  initPasteZone();
+  initPasteZones();
   renderAll();
   if (API_URL) {
     fetchPublicData();
@@ -257,7 +237,8 @@ function applyPublicPayload(json) {
     ...appData,
     ...json,
     agenda: (json.agenda || []).map(normalizeEventRecord),
-    conseilMois: (json.conseilMois && json.conseilMois.trim()) ? json.conseilMois : (appData.conseilMois || DEFAULT_CONSEIL_MOIS)
+    conseilMois: (json.conseilMois && json.conseilMois.trim()) ? json.conseilMois : (appData.conseilMois || DEFAULT_CONSEIL_MOIS),
+    menuSemaine: json.menuSemaine || appData.menuSemaine || { titre: "", imageUrl: "", dateMaj: "" }
   };
   renderAll();
 }
@@ -278,6 +259,8 @@ async function fetchPublicData() {
 function renderAll() {
   updateAdminVisibility();
   renderHome();
+  renderEquipe();
+  renderMenuSemaine();
   renderCalendarGrid();
   renderAgenda();
   renderPrevention();
@@ -296,6 +279,12 @@ function updateAdminVisibility() {
 
   const addActuBtn = document.getElementById("btn-home-add-actu");
   if (addActuBtn) addActuBtn.classList.toggle("hidden", !isAdm);
+
+  const addEquipeBtn = document.getElementById("btn-equipe-quick-add");
+  if (addEquipeBtn) addEquipeBtn.classList.toggle("hidden", !isAdm);
+
+  const editMenuBtn = document.getElementById("btn-menu-quick-edit");
+  if (editMenuBtn) editMenuBtn.classList.toggle("hidden", !isAdm);
 
   const addPrevBtn = document.getElementById("btn-prev-quick-add");
   if (addPrevBtn) addPrevBtn.classList.toggle("hidden", !isAdm);
@@ -332,7 +321,7 @@ function renderHome() {
       </div>
       <p style="font-size:0.9rem; white-space:pre-line; margin-bottom:8px;">${escapeHtml(a.Contenu)}</p>
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
-        <span style="font-size:0.76rem; color:var(--text-muted);">Publié le ${escapeHtml(formatIsoFr(a.Date_Publication || ""))}</span>
+        <span style="font-size:0.76rem; color:var(--text-muted);">Publié le ${escapeHtml(formatIsoFr(a.Date_Publication || a.Date_Pub || ""))}</span>
         ${adminSession ? `
           <div class="admin-actions" style="margin-top:0;">
             <button type="button" class="btn-edit" onclick="editHomeActu('${escapeAttr(a.ID)}')">✏️ Modifier</button>
@@ -467,7 +456,397 @@ async function deleteHomeActu(id) {
   }
 }
 
-// ================= 2. CALENDRIER & AGENDA (DESCRIPTION OPTIONNELLE + HEURE DE FIN) =================
+// ================= 2. L'ÉQUIPE (ONGLET INDÉPENDANT + PHOTO D'IDENTITÉ) =================
+function getInitials(name) {
+  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "👤";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function renderEquipe() {
+  const rpeEl = document.getElementById("rpe-list");
+  if (!rpeEl) return;
+  const rpes = appData.rpe || [];
+
+  rpeEl.innerHTML = rpes.length ? rpes.map(r => {
+    const hasPhoto = Boolean(r.Photo_Url && String(r.Photo_Url).trim());
+    const avatarHtml = hasPhoto
+      ? `<img src="${escapeAttr(r.Photo_Url)}" alt="Photo de ${escapeAttr(r.Prenom_Nom)}" class="rpe-id-photo">`
+      : `<div class="rpe-id-photo placeholder" aria-hidden="true">${escapeHtml(getInitials(r.Prenom_Nom))}</div>`;
+
+    return `
+      <div class="member-card">
+        <div>
+          <div class="member-top">
+            ${avatarHtml}
+            <div class="member-info">
+              <div class="member-name">${escapeHtml(r.Prenom_Nom)}</div>
+              <span class="badge badge-mat">${escapeHtml(r.Role || "Parent élu")}</span>
+              ${r.Ecole_Rattachement ? `<div class="member-ecole">🏫 ${escapeHtml(r.Ecole_Rattachement)}</div>` : ""}
+            </div>
+          </div>
+          ${r.Presentation ? `<p class="member-desc">${escapeHtml(r.Presentation)}</p>` : ""}
+          ${r.Missions_Projets ? `<div class="member-missions">🎯 <strong>Missions :</strong> ${escapeHtml(r.Missions_Projets)}</div>` : ""}
+        </div>
+
+        ${adminSession ? `
+          <div class="admin-actions" style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
+            <button type="button" class="btn-edit" onclick="openEquipeQuickForm('${escapeAttr(r.ID)}')">✏️ Modifier</button>
+            <button type="button" class="btn-del" onclick="deleteEquipeMember('${escapeAttr(r.ID)}')">🗑️ Supprimer</button>
+          </div>
+        ` : ""}
+      </div>
+    `;
+  }).join("") : `<div class="card"><p>Aucun membre enregistré pour le moment.</p></div>`;
+}
+
+function updateEquipePhotoPreview(url) {
+  const box = document.getElementById("equipe-photo-preview-box");
+  const clearBtn = document.getElementById("btn-clear-rpe-photo");
+  if (!box) return;
+  if (url && url.trim()) {
+    box.outerHTML = `<img id="equipe-photo-preview-box" src="${escapeAttr(url)}" alt="Aperçu photo" class="rpe-id-photo">`;
+    if (clearBtn) clearBtn.classList.remove("hidden");
+  } else {
+    box.outerHTML = `<div id="equipe-photo-preview-box" class="rpe-id-photo placeholder">👤</div>`;
+    if (clearBtn) clearBtn.classList.add("hidden");
+  }
+}
+
+function clearRpePhotoField() {
+  document.getElementById("equipe-photo-url").value = "";
+  updateEquipePhotoPreview("");
+}
+
+function openEquipeQuickForm(id) {
+  const box = document.getElementById("equipe-quick-box");
+  const pool = (adminDashboardData && adminDashboardData.rpe) ? adminDashboardData.rpe : (appData.rpe || []);
+  const m = id ? pool.find(item => String(item.ID) === String(id)) : null;
+
+  document.getElementById("equipe-form-title").textContent = m ? "✏️ Modifier un membre de l'équipe" : "➕ Ajouter un membre de l'équipe";
+  document.getElementById("equipe-edit-id").value = m ? m.ID : "";
+  document.getElementById("equipe-nom").value = m ? (m.Prenom_Nom || "") : "";
+  document.getElementById("equipe-role").value = m ? (m.Role || "") : "";
+  document.getElementById("equipe-ecole").value = m ? (m.Ecole_Rattachement || "Maternelle & Élémentaire de la Taffarette") : "Maternelle & Élémentaire de la Taffarette";
+  document.getElementById("equipe-email").value = m ? (m.Contact_Email || "") : "";
+  document.getElementById("equipe-pres").value = m ? (m.Presentation || "") : "";
+  document.getElementById("equipe-missions").value = m ? (m.Missions_Projets || "") : "";
+  const photoUrl = m ? (m.Photo_Url || "") : "";
+  document.getElementById("equipe-photo-url").value = photoUrl;
+  updateEquipePhotoPreview(photoUrl);
+
+  box.classList.remove("hidden");
+  box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function closeEquipeQuickForm() {
+  document.getElementById("equipe-quick-box").classList.add("hidden");
+}
+
+async function uploadImageToDriveEndpoint(actionName, file, dataUrl, statusCallback) {
+  if (!API_URL || !adminSession) {
+    return dataUrl;
+  }
+  if (statusCallback) statusCallback("⏳ Envoi de l'image vers Google Drive...");
+  const base64Data = dataUrl.split(",")[1];
+  const res = await fetch(API_URL, {
+    method: "POST",
+    body: JSON.stringify({
+      action: actionName,
+      identifiant: adminSession.identifiant,
+      motDePasse: adminSession.motDePasse,
+      fileName: actionName + "_" + Date.now() + ".png",
+      mimeType: file.type || "image/png",
+      base64Data
+    })
+  });
+  const json = await res.json();
+  if (json.status === "success") {
+    return json.imageUrl;
+  }
+  alert("❌ " + (json.message || "Erreur lors de l'envoi de l'image."));
+  return null;
+}
+
+function handleRpePhotoFileSelect(e) {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async ev => {
+    const url = await uploadImageToDriveEndpoint("uploadRpePhoto", file, ev.target.result);
+    if (url) {
+      document.getElementById("equipe-photo-url").value = url;
+      updateEquipePhotoPreview(url);
+    }
+  };
+  reader.readAsDataURL(file);
+}
+
+async function submitEquipeQuickForm(e) {
+  e.preventDefault();
+  if (!adminSession) return;
+  const btn = document.getElementById("equipe-submit-btn");
+  if (btn.disabled) return;
+  btn.disabled = true;
+  btn.textContent = "⏳ Enregistrement...";
+
+  const id = document.getElementById("equipe-edit-id").value;
+  const item = {
+    Prenom_Nom: document.getElementById("equipe-nom").value,
+    Role: document.getElementById("equipe-role").value,
+    Ecole_Rattachement: document.getElementById("equipe-ecole").value,
+    Contact_Email: document.getElementById("equipe-email").value,
+    Presentation: document.getElementById("equipe-pres").value,
+    Missions_Projets: document.getElementById("equipe-missions").value,
+    Photo_Url: document.getElementById("equipe-photo-url").value
+  };
+
+  try {
+    if (!API_URL) {
+      syncLocalDemoAfterChange("RPE", id ? "edit" : "add", id || null, item);
+      closeEquipeQuickForm();
+      renderAll();
+      return;
+    }
+    const res = await fetch(API_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: id ? "editItem" : "addItem",
+        identifiant: adminSession.identifiant,
+        motDePasse: adminSession.motDePasse,
+        table: "RPE",
+        id,
+        item
+      })
+    });
+    const json = await res.json();
+    if (json.status === "success") {
+      adminDashboardData = json.adminData;
+      closeEquipeQuickForm();
+      if (json.publicData) applyPublicPayload(json.publicData);
+    } else {
+      alert("❌ " + json.message);
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "💾 Enregistrer le membre";
+  }
+}
+
+async function deleteEquipeMember(id) {
+  if (!adminSession || !confirm("Supprimer ce membre de l'équipe ?")) return;
+  if (!API_URL) {
+    syncLocalDemoAfterChange("RPE", "delete", id, null);
+    renderAll();
+    return;
+  }
+  const res = await fetch(API_URL, {
+    method: "POST",
+    body: JSON.stringify({
+      action: "deleteItem",
+      identifiant: adminSession.identifiant,
+      motDePasse: adminSession.motDePasse,
+      table: "RPE",
+      id
+    })
+  });
+  const json = await res.json();
+  if (json.status === "success") {
+    adminDashboardData = json.adminData;
+    if (json.publicData) applyPublicPayload(json.publicData);
+  }
+}
+
+// ================= 3. MENU DE LA SEMAINE (COPIER-COLLER IMAGE) =================
+function renderMenuSemaine() {
+  const container = document.getElementById("menu-display-container");
+  if (!container) return;
+  const menu = appData.menuSemaine || {};
+
+  if (menu.imageUrl && menu.imageUrl.trim()) {
+    container.innerHTML = `
+      <div class="menu-sheet-card">
+        ${menu.titre ? `<div class="menu-week-banner">📅 ${escapeHtml(menu.titre)}</div>` : ""}
+        <a href="${escapeAttr(menu.imageUrl)}" target="_blank" rel="noopener noreferrer" title="Ouvrir l'image en plein écran">
+          <img src="${escapeAttr(menu.imageUrl)}" alt="Menu de la cantine scolaire" class="menu-poster-img">
+        </a>
+        <p style="font-size:0.78rem; color:var(--primary-dark); font-weight:700; margin-top:8px;">
+          🔍 Touchez l'image pour l'agrandir en plein écran
+        </p>
+        ${menu.dateMaj ? `<p class="menu-meta-date">${escapeHtml(menu.dateMaj)}</p>` : ""}
+      </div>
+    `;
+  } else {
+    container.innerHTML = `
+      <div class="card" style="text-align:center; padding:24px 16px;">
+        <div style="font-size:2.2rem; margin-bottom:8px;">🍽️</div>
+        <h3 style="color:var(--primary-dark); margin-bottom:6px;">Menu de la semaine à venir</h3>
+        <p style="font-size:0.88rem; color:var(--text-muted);">
+          Le visuel du menu de cette semaine n'a pas encore été publié. Vous pouvez consulter les menus sur notre page Instagram ou sur SoHappy ci-dessous.
+        </p>
+      </div>
+    `;
+  }
+}
+
+function toggleMenuEditor(forceState) {
+  const box = document.getElementById("menu-rpe-editor");
+  const show = forceState !== undefined ? forceState : box.classList.contains("hidden");
+  box.classList.toggle("hidden", !show);
+  if (show) {
+    const menu = appData.menuSemaine || {};
+    document.getElementById("menu-titre-input").value = menu.titre || "";
+    document.getElementById("menu-image-url-input").value = menu.imageUrl || "";
+    const prev = document.getElementById("menu-editor-preview");
+    prev.innerHTML = menu.imageUrl
+      ? `<img src="${escapeAttr(menu.imageUrl)}" alt="Aperçu menu" style="max-width:240px; border-radius:10px; border:1px solid var(--border);">`
+      : "";
+  }
+}
+
+function handleMenuFileSelect(e) {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async ev => {
+    const prev = document.getElementById("menu-editor-preview");
+    prev.innerHTML = `<p style="font-size:0.84rem; color:var(--primary-dark); font-weight:700;">⏳ Envoi du menu vers Google Drive...</p>`;
+    const url = await uploadImageToDriveEndpoint("uploadMenuImage", file, ev.target.result);
+    if (url) {
+      document.getElementById("menu-image-url-input").value = url;
+      prev.innerHTML = `<img src="${escapeAttr(url)}" alt="Aperçu menu" style="max-width:240px; border-radius:10px; border:1px solid var(--border);">`;
+    } else {
+      prev.innerHTML = "";
+    }
+  };
+  reader.readAsDataURL(file);
+}
+
+async function submitMenuSemaine(e) {
+  e.preventDefault();
+  if (!adminSession) return;
+  const titre = document.getElementById("menu-titre-input").value.trim();
+  const imageUrl = document.getElementById("menu-image-url-input").value.trim();
+  if (!imageUrl) {
+    alert("⚠️ Merci de coller (Ctrl+V) ou de sélectionner l'image du menu avant de publier.");
+    return;
+  }
+
+  const btn = document.getElementById("btn-save-menu");
+  if (btn.disabled) return;
+  btn.disabled = true;
+  btn.textContent = "⏳ Publication...";
+
+  try {
+    if (!API_URL) {
+      appData.menuSemaine = { titre, imageUrl, dateMaj: "Mis à jour en mode démo" };
+      toggleMenuEditor(false);
+      renderMenuSemaine();
+      return;
+    }
+
+    const res = await fetch(API_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "saveMenuSemaine",
+        identifiant: adminSession.identifiant,
+        motDePasse: adminSession.motDePasse,
+        titre,
+        imageUrl
+      })
+    });
+    const json = await res.json();
+    if (json.status === "success") {
+      adminDashboardData = json.adminData;
+      toggleMenuEditor(false);
+      if (json.publicData) applyPublicPayload(json.publicData);
+    } else {
+      alert("❌ " + json.message);
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "💾 Publier ce menu";
+  }
+}
+
+// Initialisation unifiée des 3 zones de copier-coller (Prévention, Menu, Photo d'identité Équipe)
+function initPasteZones() {
+  // 1. Zone Prévention
+  const prevZone = document.getElementById("prev-paste-zone");
+  if (prevZone) {
+    prevZone.addEventListener("paste", e => {
+      const items = (e.clipboardData || e.originalEvent.clipboardData).items;
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].type.indexOf("image") !== -1) {
+          const file = items[i].getAsFile();
+          const reader = new FileReader();
+          reader.onload = async ev => {
+            prevZone.innerHTML = "⏳ Envoi de l'image vers Google Drive...";
+            const url = await uploadImageToDriveEndpoint("uploadPreventionImage", file, ev.target.result);
+            prevZone.innerHTML = "📋 Cliquez ici puis faites <strong>Ctrl+V</strong> pour coller une autre image";
+            if (url) {
+              uploadedPrevImages.push(url);
+              document.getElementById("prev-images-drive-input").value = uploadedPrevImages.join(",");
+              document.getElementById("prev-paste-preview").innerHTML += `<div class="paste-thumb-wrap"><img src="${escapeAttr(url)}" alt="Aperçu"></div>`;
+            }
+          };
+          reader.readAsDataURL(file);
+        }
+      }
+    });
+  }
+
+  // 2. Zone Menu hebdomadaire
+  const menuZone = document.getElementById("menu-paste-zone");
+  if (menuZone) {
+    menuZone.addEventListener("paste", e => {
+      const items = (e.clipboardData || e.originalEvent.clipboardData).items;
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].type.indexOf("image") !== -1) {
+          const file = items[i].getAsFile();
+          const reader = new FileReader();
+          reader.onload = async ev => {
+            const prev = document.getElementById("menu-editor-preview");
+            prev.innerHTML = `<p style="font-size:0.84rem; color:var(--primary-dark); font-weight:700;">⏳ Envoi du menu vers Google Drive...</p>`;
+            const url = await uploadImageToDriveEndpoint("uploadMenuImage", file, ev.target.result);
+            if (url) {
+              document.getElementById("menu-image-url-input").value = url;
+              prev.innerHTML = `<img src="${escapeAttr(url)}" alt="Aperçu menu" style="max-width:240px; border-radius:10px; border:1px solid var(--border);">`;
+            } else {
+              prev.innerHTML = "";
+            }
+          };
+          reader.readAsDataURL(file);
+        }
+      }
+    });
+  }
+
+  // 3. Zone Photo d'identité Équipe RPE
+  const equipeZone = document.getElementById("equipe-paste-zone");
+  if (equipeZone) {
+    equipeZone.addEventListener("paste", e => {
+      const items = (e.clipboardData || e.originalEvent.clipboardData).items;
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].type.indexOf("image") !== -1) {
+          const file = items[i].getAsFile();
+          const reader = new FileReader();
+          reader.onload = async ev => {
+            const url = await uploadImageToDriveEndpoint("uploadRpePhoto", file, ev.target.result);
+            if (url) {
+              document.getElementById("equipe-photo-url").value = url;
+              updateEquipePhotoPreview(url);
+            }
+          };
+          reader.readAsDataURL(file);
+        }
+      }
+    });
+  }
+}
+
+// ================= 4. CALENDRIER & AGENDA =================
 function formatIsoDate(year, month, day) {
   const m = String(month + 1).padStart(2, "0");
   const d = String(day).padStart(2, "0");
@@ -908,7 +1287,6 @@ function renderAgenda() {
   `).join("") : `<div class="card"><p>Aucun événement trouvé pour ce filtre.</p></div>`;
 }
 
-// Bulle détaillée Événement (Lecture + Modification / Suppression RPE)
 function openEventBubble(eventId, startInEditMode = false) {
   const pool = (adminDashboardData && adminDashboardData.agenda) ? adminDashboardData.agenda : (appData.agenda || []);
   const raw = pool.find(item => String(item.ID).trim() === String(eventId).trim());
@@ -1125,7 +1503,7 @@ async function deleteEventFromBubble(eventId) {
   }
 }
 
-// ================= 3. PRÉVENTION & BULLE DÉTAILLÉE =================
+// ================= 5. PRÉVENTION & BULLE DÉTAILLÉE =================
 function setPreventionTheme(theme, btn) {
   currentPrevTheme = theme;
   btn.parentElement.querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
@@ -1221,51 +1599,6 @@ function togglePrevQuickAdd(force) {
   }
 }
 
-function initPasteZone() {
-  const zone = document.getElementById("prev-paste-zone");
-  if (!zone) return;
-  zone.addEventListener("paste", async e => {
-    const items = (e.clipboardData || e.originalEvent.clipboardData).items;
-    for (let i = 0; i < items.length; i++) {
-      if (items[i].type.indexOf("image") !== -1) {
-        const file = items[i].getAsFile();
-        const reader = new FileReader();
-        reader.onload = async ev => {
-          const dataUrl = ev.target.result;
-          const preview = document.getElementById("prev-paste-preview");
-          if (!API_URL || !adminSession) {
-            uploadedPrevImages.push(dataUrl);
-            document.getElementById("prev-images-drive-input").value = uploadedPrevImages.join(",");
-            preview.innerHTML += `<div class="paste-thumb-wrap"><img src="${dataUrl}" alt="Aperçu"></div>`;
-            return;
-          }
-          zone.innerHTML = "⏳ Envoi de l'image vers Google Drive...";
-          const base64Data = dataUrl.split(",")[1];
-          const res = await fetch(API_URL, {
-            method: "POST",
-            body: JSON.stringify({
-              action: "uploadPreventionImage",
-              identifiant: adminSession.identifiant,
-              motDePasse: adminSession.motDePasse,
-              fileName: "prevention_" + Date.now() + ".png",
-              mimeType: file.type,
-              base64Data
-            })
-          });
-          const json = await res.json();
-          zone.innerHTML = "📋 Cliquez ici puis faites <strong>Ctrl+V</strong> pour coller une autre image";
-          if (json.status === "success") {
-            uploadedPrevImages.push(json.imageUrl);
-            document.getElementById("prev-images-drive-input").value = uploadedPrevImages.join(",");
-            preview.innerHTML += `<div class="paste-thumb-wrap"><img src="${json.imageUrl}" alt="Drive"></div>`;
-          }
-        };
-        reader.readAsDataURL(file);
-      }
-    }
-  });
-}
-
 async function submitPrevQuickForm(e) {
   e.preventDefault();
   if (!adminSession) return;
@@ -1304,7 +1637,7 @@ async function submitPrevQuickForm(e) {
   }
 }
 
-// ================= 4. ÉCHANGES / FAQ / ÉCOLES / RPE =================
+// ================= 6. ÉCHANGES / FAQ / ÉCOLES =================
 async function submitPublicQuestion(e) {
   e.preventDefault();
   const btn = document.getElementById("btn-submit-question");
@@ -1360,22 +1693,9 @@ function renderEchanges() {
       ${ec.Infos_Utiles ? `<p style="font-size:0.84rem; color:var(--text-muted); margin-top:4px;">ℹ️ ${escapeHtml(ec.Infos_Utiles)}</p>` : ""}
     </div>
   `).join("");
-
-  const rpeEl = document.getElementById("rpe-list");
-  const rpes = appData.rpe || [];
-  rpeEl.innerHTML = rpes.map(r => `
-    <div class="card">
-      <div class="card-header">
-        <span class="card-title">${escapeHtml(r.Prenom_Nom)}</span>
-        <span class="badge badge-mat">${escapeHtml(r.Role)}</span>
-      </div>
-      <p style="font-size:0.82rem; font-weight:700; color:var(--primary-dark); margin-bottom:4px;">${escapeHtml(r.Ecole_Rattachement)}</p>
-      <p style="font-size:0.88rem;">${escapeHtml(r.Presentation)}</p>
-    </div>
-  `).join("");
 }
 
-// ================= 5. ADMINISTRATION RPE =================
+// ================= 7. ADMINISTRATION RPE =================
 function openAdminGate() {
   if (adminSession) {
     navigateTo("admin");
@@ -1571,9 +1891,11 @@ function openAdminItemForm(table, id) {
   } else if (table === "RPE") {
     fieldsHtml = `
       <div class="form-group"><label>Prénom & Nom *</label><input name="Prenom_Nom" class="form-control" value="${escapeHtml(item.Prenom_Nom || "")}" required></div>
-      <div class="form-group"><label>Rôle</label><input name="Role" class="form-control" value="${escapeHtml(item.Role || "Parent élu")}"></div>
+      <div class="form-group"><label>Rôle *</label><input name="Role" class="form-control" value="${escapeHtml(item.Role || "Parent élu")}" required></div>
       <div class="form-group"><label>École</label><input name="Ecole_Rattachement" class="form-control" value="${escapeHtml(item.Ecole_Rattachement || "Maternelle & Élémentaire")}"></div>
-      <div class="form-group"><label>Présentation</label><textarea name="Presentation" class="form-control" rows="2">${escapeHtml(item.Presentation || "")}</textarea></div>
+      <div class="form-group"><label>Présentation (optionnel)</label><textarea name="Presentation" class="form-control" rows="2">${escapeHtml(item.Presentation || "")}</textarea></div>
+      <div class="form-group"><label>Missions (optionnel)</label><input name="Missions_Projets" class="form-control" value="${escapeHtml(item.Missions_Projets || "")}"></div>
+      <div class="form-group"><label>URL Photo d'identité (ou utilisez l'ajout rapide dans l'onglet L'équipe)</label><input name="Photo_Url" class="form-control" value="${escapeHtml(item.Photo_Url || "")}"></div>
     `;
   }
 
