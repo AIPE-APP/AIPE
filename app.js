@@ -87,10 +87,7 @@ const DEMO_DATA = {
       Theme: "Écrans & Numérique",
       Niveau: "Elementaire",
       Titre_Fiche: "Les 4 repères essentiels autour des écrans",
-      Contenu_Adulte_Enfant: "1. Pas d'écran le matin avant l'école.
-2. Pas d'écran pendant les repas.
-3. Pas d'écran dans la chambre.
-4. Pas d'écran avant de dormir.",
+      Contenu_Adulte_Enfant: "1. Pas d'écran le matin avant l'école.\n2. Pas d'écran pendant les repas.\n3. Pas d'écran dans la chambre.\n4. Pas d'écran avant de dormir.",
       Ressource_Livre_Lien: "Campagne 3-6-9-12 — Apprivoiser les écrans",
       Statut: "Actif",
       Auteur_RPE: "Équipe AIPE"
