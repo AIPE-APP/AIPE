@@ -2,294 +2,488 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AIPE Ferrières-en-Brie</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
   <meta name="theme-color" content="#008FA3">
+  <meta name="description" content="Application des Représentants de Parents d'Élèves AIPE Ferrières-en-Brie - Groupe scolaire de la Taffarette.">
+  <title>AIPE Ferrières-en-Brie</title>
   <link rel="manifest" href="manifest.json">
-  <link rel="icon" href="logo-aipe.png" type="image/png">
+  <link rel="icon" type="image/png" href="logo-aipe.png">
   <link rel="apple-touch-icon" href="icon-192.png">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
+  <!-- En-tête officiel AIPE -->
   <header class="app-header">
-    <div class="header-brand" onclick="navigate('accueil')" style="cursor:pointer;">
-      <img src="logo-aipe.png" alt="Logo AIPE Ferrières-en-Brie" class="header-logo">
-      <div class="header-title">
-        <h1>AIPE Ferrières-en-Brie</h1>
-        <p>Parents d'Élèves • Maternelle & Élémentaire</p>
+    <div class="header-inner">
+      <div class="brand-box" onclick="navigateTo('accueil')" style="cursor:pointer;">
+        <img src="logo-aipe.png" alt="Logo AIPE Ferrières-en-Brie" class="brand-logo">
+        <div class="brand-text">
+          <h1>AIPE Ferrières-en-Brie</h1>
+          <p>Groupe scolaire de la Taffarette</p>
+        </div>
       </div>
+      <button type="button" id="btn-admin-header" class="btn-admin-lock" onclick="openAdminGate()">
+        🔒 RPE
+      </button>
     </div>
-    <button class="btn-icon" id="header-rpe-btn" onclick="navigate('admin')" title="Espace RPE">🔒 RPE</button>
   </header>
 
-  <main class="container">
+  <main class="app-container">
 
-    <!-- 1. ACCUEIL -->
-    <section id="sec-accueil" class="section active">
-      <div class="card tip-box">
-        <div class="card-header">
-          <span class="card-title">🌱 Bienvenue sur l'espace AIPE</span>
-        </div>
-        <p style="font-size:0.92rem;">Votre portail d'information, de prévention et d'échange entre les familles et les Représentants de Parents d'Élèves (RPE) de Ferrières-en-Brie.</p>
-      </div>
-
-      <div class="quick-grid">
-        <div class="quick-btn" onclick="navigate('agenda')">
-          <span class="icon">📅</span>
-          <span>Agenda écoles</span>
-        </div>
-        <div class="quick-btn" onclick="navigate('prevention')">
-          <span class="icon">💛</span>
-          <span>Prévention</span>
-        </div>
-        <div class="quick-btn" onclick="navigate('faq')">
-          <span class="icon">💬</span>
-          <span>FAQ & Questions</span>
-        </div>
-        <div class="quick-btn" onclick="navigate('ecoles')">
-          <span class="icon">🏫</span>
-          <span>Nos écoles & RPE</span>
+    <!-- ================= 1. ACCUEIL ================= -->
+    <section id="sec-accueil" class="page-section active">
+      <div class="hero-card">
+        <span class="hero-badge">Parents d'élèves indépendants • Depuis 1989</span>
+        <h2>Bienvenue sur l'espace des familles de la Taffarette</h2>
+        <p>Retrouvez toute l'actualité scolaire, le calendrier des événements, les fiches prévention et posez vos questions à vos représentants de parents d'élèves.</p>
+        <div class="hero-actions">
+          <button type="button" class="btn-hero-primary" onclick="navigateTo('aipe')">🤝 Découvrir l'AIPE</button>
+          <a href="https://www.helloasso.com/associations/liste-independante-de-parents-d-eleves-de-primaire-et-maternelle-de-ferrieres-en-brie/adhesions/bulletin-d-adhesion" target="_blank" rel="noopener noreferrer" class="btn-hero-secondary">💗 Adhérer en ligne</a>
         </div>
       </div>
 
-      <div id="conseil-mois-container"></div>
+      <!-- Conseil Prévention du mois -->
+      <div class="conseil-card">
+        <div class="conseil-header">
+          <span>💡 Conseil prévention du mois</span>
+          <button type="button" id="btn-edit-conseil-home" class="btn-edit hidden" onclick="toggleEditConseilHome()">✏️ Modifier</button>
+        </div>
+        <p id="home-conseil-text" class="conseil-text">Chargement...</p>
+        <div id="home-conseil-editor" class="hidden" style="margin-top:10px;">
+          <textarea id="home-conseil-input" class="form-control" rows="3"></textarea>
+          <div style="display:flex; gap:8px; margin-top:8px;">
+            <button type="button" class="btn-primary" onclick="saveConseilFromHome()">💾 Enregistrer</button>
+            <button type="button" class="chip" onclick="toggleEditConseilHome(false)">Annuler</button>
+          </div>
+        </div>
+      </div>
 
-      <h3 style="margin: 18px 0 10px; font-size:1.1rem;">📅 Prochains événements</h3>
+      <!-- Prochains événements -->
+      <div class="section-heading-row">
+        <h3 class="section-title">📅 Prochains rendez-vous</h3>
+        <button type="button" class="link-btn" onclick="navigateTo('agenda')">Voir tout l'agenda →</button>
+      </div>
       <div id="home-events-list"></div>
 
-      <div class="section-header-row">
-        <h3 style="font-size:1.1rem; margin:0;">📰 Actualités récentes</h3>
-        <div id="home-news-admin-bar"></div>
+      <!-- Dernières actualités -->
+      <div class="section-heading-row" style="margin-top:20px;">
+        <h3 class="section-title">📰 Actualités de l'école & de l'asso</h3>
+        <button type="button" id="btn-home-add-actu" class="btn-edit hidden" onclick="openQuickAddActu()">➕ Publier</button>
       </div>
-      <div id="home-news-editor"></div>
-      <div id="home-news-list"></div>
-    </section>
-
-    <!-- 2. AGENDA -->
-    <section id="sec-agenda" class="section">
-      <h2 class="page-title">📅 Agenda des écoles</h2>
-      <p class="page-subtitle">Calendrier français, vacances scolaires Zone C, jours fériés et événements des écoles.</p>
-
-      <div class="cal-toolbar">
-        <button class="cal-nav-btn" onclick="changeCalendarMonth(-1)">◀ Mois préc.</button>
-        <div class="cal-month-title" id="cal-month-label">Novembre 2026</div>
-        <button class="cal-nav-btn" onclick="changeCalendarMonth(1)">Mois suiv. ▶</button>
-      </div>
-
-      <div class="cal-legend">
-        <span class="legend-item"><span class="dot dot-vac"></span> Vacances Zone C</span>
-        <span class="legend-item"><span class="dot dot-ferie"></span> Jour férié</span>
-        <span class="legend-item"><span class="dot dot-mat"></span> Maternelle</span>
-        <span class="legend-item"><span class="dot dot-elem"></span> Élémentaire</span>
-        <span class="legend-item"><span class="dot dot-both"></span> Commun</span>
-      </div>
-
-      <div class="cal-grid-wrap">
-        <div class="cal-weekdays">
-          <div>Lun</div><div>Mar</div><div>Mer</div><div>Jeu</div><div>Ven</div><div>Sam</div><div>Dim</div>
-        </div>
-        <div class="cal-days" id="cal-days-grid"></div>
-      </div>
-
-      <div id="cal-selected-day-box" class="cal-day-detail"></div>
-
-      <div id="agenda-add-panel" style="display:none; margin-bottom:18px;"></div>
-
-      <h3 style="margin: 14px 0 8px; font-size:1.05rem;">📋 Liste des événements</h3>
-      <div class="filter-bar">
-        <button class="chip active" onclick="filterAgenda('Tous', this)">Tous</button>
-        <button class="chip" onclick="filterAgenda('Maternelle', this)">🔵 Maternelle</button>
-        <button class="chip" onclick="filterAgenda('Elementaire', this)">🟠 Élémentaire</button>
-        <button class="chip" onclick="filterAgenda('Les deux', this)">🟢 Commun</button>
-      </div>
-
-      <div id="agenda-list"></div>
-    </section>
-
-    <!-- 3. PRÉVENTION -->
-    <section id="sec-prevention" class="section">
-      <div class="section-header-row" style="margin-top:0;">
-        <div>
-          <h2 class="page-title">💛 Espace Prévention</h2>
-          <p class="page-subtitle" style="margin-bottom:0;">Fiches repères conçues pour être lues et partagées entre un adulte et un enfant. Cliquez sur un sujet pour ouvrir sa bulle détaillée.</p>
-        </div>
-        <div id="prevention-admin-bar"></div>
-      </div>
-
-      <div id="prevention-inline-editor" style="margin-top:14px;"></div>
-
-      <div class="theme-grid" id="prevention-themes" style="margin-top:16px;">
-        <div class="theme-card active" onclick="selectPreventionTheme(&quot;Mon corps m'appartient&quot;, this)">
-          <strong>🛡️ Mon corps m'appartient</strong>
-          <p style="font-size:0.82rem; color:var(--text-muted); margin-top:4px;">Anatomie, intimité, limites corporelles et consentement.</p>
-        </div>
-        <div class="theme-card" onclick="selectPreventionTheme('Mes émotions', this)">
-          <strong>🌈 Mes émotions</strong>
-          <p style="font-size:0.82rem; color:var(--text-muted); margin-top:4px;">Reconnaître, accueillir et exprimer ses ressentis.</p>
-        </div>
-        <div class="theme-card" onclick="selectPreventionTheme('Le respect des autres', this)">
-          <strong>🤝 Le respect des autres</strong>
-          <p style="font-size:0.82rem; color:var(--text-muted); margin-top:4px;">Limites, relations entre enfants, prévention du harcèlement.</p>
-        </div>
-        <div class="theme-card" onclick="selectPreventionTheme(&quot;Je peux demander de l'aide&quot;, this)">
-          <strong>🆘 Je peux demander de l'aide</strong>
-          <p style="font-size:0.82rem; color:var(--text-muted); margin-top:4px;">Adultes de confiance, bons et mauvais secrets, situations inquiétantes.</p>
-        </div>
-      </div>
-
-      <div class="level-switch">
-        <button class="level-btn active" id="lvl-mat" onclick="selectPreventionLevel('Maternelle')">🧸 Parcours Maternelle</button>
-        <button class="level-btn" id="lvl-elem" onclick="selectPreventionLevel('Elementaire')">🎒 Parcours Élémentaire</button>
-      </div>
-
-      <div id="prevention-content"></div>
-    </section>
-
-    <!-- 4. FAQ & BOÎTE À QUESTIONS -->
-    <section id="sec-faq" class="section">
-      <h2 class="page-title">💬 FAQ & Boîte à questions</h2>
-      <p class="page-subtitle">Réponses validées par les RPE et espace d'échange avec les familles.</p>
-
-      <div id="faq-list"></div>
-
-      <div class="card" style="margin-top:24px;">
-        <h3 style="margin-bottom:10px; color:var(--primary-dark);">✉️ Poser une question aux RPE</h3>
-        
-        <div class="warning-box">
-          <strong class="warn-title">⚠️ Cadre d'utilisation important</strong>
-          <p>Cette boîte à questions sert uniquement à poser des questions générales sur la vie scolaire et les actions des RPE. <strong>Elle ne doit pas être utilisée pour signaler une situation de danger ou de maltraitance.</strong></p>
-          <p style="margin-top:8px;">En cas d'urgence ou d'inquiétude pour un enfant, contactez immédiatement les services compétents :</p>
-          <ul class="emergency-list">
-            <li>📞 <strong>119 — Allô Enfance en Danger</strong> (appel gratuit, anonyme et confidentiel 24h/24)</li>
-            <li>🚑 <strong>15</strong> (SAMU) ou <strong>112</strong> (Numéro d'urgence européen)</li>
-            <li>🏫 Directement la <strong>direction de l'école</strong> ou les <strong>services sociaux</strong> de la commune</li>
-          </ul>
-        </div>
-
-        <form id="question-form" onsubmit="submitPublicQuestion(event)">
+      <div id="home-quick-actu-box" class="card hidden" style="border:2px solid var(--primary);">
+        <h4 id="home-actu-form-title" style="margin-bottom:10px; color:var(--primary-dark);">➕ Publier une actualité</h4>
+        <form id="home-actu-form" onsubmit="submitHomeActu(event)">
+          <input type="hidden" name="ID" id="home-actu-id" value="">
           <div class="form-group">
-            <label>Établissement concerné</label>
-            <select id="q-ecole" class="form-control">
-              <option value="Maternelle">École Maternelle</option>
-              <option value="Elementaire">École Élémentaire</option>
-              <option value="Les deux">Les deux écoles</option>
+            <label>Titre *</label>
+            <input type="text" name="Titre" id="home-actu-titre" class="form-control" required>
+          </div>
+          <div class="form-group">
+            <label>Catégorie</label>
+            <select name="Categorie" id="home-actu-cat" class="form-control">
+              <option value="Vie scolaire">Vie scolaire</option>
+              <option value="Cantine / Menus">Cantine / Menus</option>
+              <option value="Événement AIPE">Événement AIPE</option>
+              <option value="Conseil d'école">Conseil d'école</option>
+              <option value="Info">Info</option>
             </select>
           </div>
           <div class="form-group">
-            <label>Votre prénom ou pseudo (facultatif — laissez vide pour rester anonyme)</label>
-            <input type="text" id="q-pseudo" class="form-control" placeholder="Ex : Parent de CP (optionnel)">
+            <label>Contenu *</label>
+            <textarea name="Contenu" id="home-actu-contenu" class="form-control" rows="3" required></textarea>
           </div>
-          <div class="form-group">
-            <label>Votre question générale *</label>
-            <textarea id="q-text" class="form-control" rows="4" required placeholder="Écrivez votre question ici (aucun nom d'enfant)..."></textarea>
+          <div style="display:flex; gap:8px;">
+            <button type="submit" id="home-actu-submit-btn" class="btn-primary">💾 Enregistrer</button>
+            <button type="button" class="chip" onclick="closeHomeActuBox()">Annuler</button>
           </div>
-          <button type="submit" class="btn-primary" id="q-submit-btn">Envoyer ma question aux RPE</button>
-          <p id="q-feedback" style="margin-top:10px; font-size:0.88rem; font-weight:600;"></p>
         </form>
       </div>
+      <div id="home-actus-list"></div>
     </section>
 
-    <!-- 5. NOS ÉCOLES & LES RPE -->
-    <section id="sec-ecoles" class="section">
-      <h2 class="page-title">🏫 Nos écoles</h2>
-      <p class="page-subtitle">Informations pratiques et contacts institutionnels utiles.</p>
-      <div id="ecoles-list"></div>
+    <!-- ================= 2. L'AIPE (NOUVEL ONGLET) ================= -->
+    <section id="sec-aipe" class="page-section">
+      <!-- Carte 1 : Qui sommes-nous ? -->
+      <div class="aipe-hero-card">
+        <div class="aipe-hero-top">
+          <img src="logo-aipe.png" alt="Logo AIPE" class="aipe-hero-logo">
+          <div>
+            <span class="aipe-since-badge">Ancrée dans la vie du village depuis 1989</span>
+            <h2>Qui sommes-nous ?</h2>
+          </div>
+        </div>
+        <p class="aipe-lead">
+          L'<strong>AIPE</strong> est une association indépendante, composée de parents bénévoles dont les enfants sont scolarisés dans le <strong>groupe scolaire de la Taffarette</strong> à Ferrières-en-Brie. Nous nous engageons au quotidien aux côtés des familles et de l'école.
+        </p>
+        <div class="aipe-objective-box">
+          <strong>🎯 Notre objectif :</strong> améliorer le quotidien de nos enfants, soutenir les projets pédagogiques et créer des moments conviviaux pour les familles.
+        </div>
 
-      <h2 class="page-title" style="margin-top:26px;">👥 L'équipe des RPE</h2>
-      <p class="page-subtitle">Vos représentants de parents d'élèves AIPE Ferrières-en-Brie.</p>
-      <div id="rpe-list"></div>
-    </section>
-
-    <!-- 6. MENTIONS LÉGALES & CONFIDENTIALITÉ -->
-    <section id="sec-legal" class="section">
-      <h2 class="page-title">⚖️ Mentions légales & Confidentialité</h2>
-      <p class="page-subtitle">Engagements éthiques, protection de l'enfance et conformité RGPD.</p>
-
-      <div class="card">
-        <h3 style="margin-bottom:8px;">1. Éditeur de l'application</h3>
-        <p style="font-size:0.9rem;"><strong>Association AIPE Ferrières-en-Brie</strong> (Association Indépendante des Parents d'Élèves).<br>Contact : <span id="legal-contact">aipe.ferrieres@gmail.com</span></p>
+        <!-- Les 4 piliers du flyer -->
+        <div class="aipe-pillars-grid">
+          <div class="aipe-pillar pillar-pink">
+            <span class="pillar-icon">💖</span>
+            <span class="pillar-label">Écouter</span>
+          </div>
+          <div class="aipe-pillar pillar-orange">
+            <span class="pillar-icon">🤝</span>
+            <span class="pillar-label">Représenter</span>
+          </div>
+          <div class="aipe-pillar pillar-green">
+            <span class="pillar-icon">💡</span>
+            <span class="pillar-label">Agir</span>
+          </div>
+          <div class="aipe-pillar pillar-cyan">
+            <span class="pillar-icon">🤗</span>
+            <span class="pillar-label">Soutenir</span>
+          </div>
+        </div>
       </div>
 
-      <div class="card">
-        <h3 style="margin-bottom:8px;">2. Protection de l'enfance & Charte éthique</h3>
-        <ul style="padding-left:18px; font-size:0.9rem; line-height:1.7;">
-          <li><strong>Aucun compte enfant :</strong> L'application est conçue pour les parents et une consultation accompagnée parent-enfant.</li>
-          <li><strong>Aucune donnée nominative sur les enfants :</strong> Aucun nom, prénom ou photo d'enfant n'est collecté ni publié.</li>
-          <li><strong>Modération a priori :</strong> Aucun commentaire public libre n'est affiché sans validation préalable par les administrateurs RPE.</li>
-          <li><strong>Absence de conseil médical :</strong> Les contenus de prévention ont une vocation purement éducative et informative et ne remplacent jamais l'avis d'un professionnel de santé ou de l'éducation.</li>
+      <!-- Carte 2 : Ce que nous faisons -->
+      <h3 class="section-title">🌟 Ce que nous faisons</h3>
+      <div class="aipe-missions-list">
+        <div class="card aipe-mission-card border-pink">
+          <div class="mission-row">
+            <span class="mission-emoji">🗣️</span>
+            <div>
+              <h4>Nous représentons les familles</h4>
+              <p>Nous représentons les parents au <strong>Conseil d'école</strong> et au sein des commissions. Nous sommes à votre écoute pour relayer vos questions, vos idées et vos besoins.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="card aipe-mission-card border-cyan">
+          <div class="mission-row">
+            <span class="mission-emoji">🎁</span>
+            <div>
+              <h4>Nous finançons et accompagnons les projets</h4>
+              <p>Nous organisons des événements et des actions pour financer les projets d'école (sorties, spectacles, matériel) et offrir chaque année des cadeaux utiles aux élèves de <strong>Grande Section et de CM2</strong>.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="card aipe-mission-card border-orange">
+          <div class="mission-row">
+            <span class="mission-emoji">🎉</span>
+            <div>
+              <h4>Nous créons des souvenirs</h4>
+              <p>Nous rassemblons les familles grâce à des événements festifs et solidaires autour de moments conviviaux et simples.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Carte 3 : Adhérer, aider, s'engager -->
+      <h3 class="section-title" style="margin-top:22px;">💪 Adhérer, aider, s'engager : chacun peut faire la différence !</h3>
+      <div class="aipe-engage-grid">
+        <div class="engage-card engage-pink">
+          <div class="engage-ribbon">ADHÉRER, C'EST DÉJÀ AGIR !</div>
+          <h4>Adhérent</h4>
+          <p>Votre adhésion nous donne plus de poids pour vous représenter et soutenir les projets de l'école.</p>
+          <p class="engage-highlight">Quelques euros pour faire grandir des projets !</p>
+          <a href="https://www.helloasso.com/associations/liste-independante-de-parents-d-eleves-de-primaire-et-maternelle-de-ferrieres-en-brie/adhesions/bulletin-d-adhesion" target="_blank" rel="noopener noreferrer" class="btn-helloasso">
+            🎟️ Adhérer en ligne via HelloAsso
+          </a>
+        </div>
+
+        <div class="engage-card engage-orange">
+          <div class="engage-ribbon">DONNER UN PEU DE SON TEMPS</div>
+          <h4>Bénévole</h4>
+          <p>Ponctuel ou régulier, chaque aide est précieuse pour nos actions et événements au profit des enfants.</p>
+          <p class="engage-highlight">Un petit geste qui change beaucoup !</p>
+          <a href="mailto:aipe.ferrieres@gmail.com?subject=Devenir%20b%C3%A9n%C3%A9vole%20AIPE" class="btn-engage-outline orange">
+            ✉️ Proposer un coup de main
+          </a>
+        </div>
+
+        <div class="engage-card engage-green">
+          <div class="engage-ribbon">DEVENIR PARENT ÉLU</div>
+          <h4>Parent élu</h4>
+          <p>Représentez les familles au Conseil d'école et participez aux décisions qui concernent la scolarité et le bien-être de nos enfants.</p>
+          <p class="engage-highlight">Votre voix compte vraiment !</p>
+          <a href="mailto:aipe.ferrieres@gmail.com?subject=Devenir%20parent%20%C3%A9lu%20AIPE" class="btn-engage-outline green">
+            🗳️ Nous contacter pour les élections
+          </a>
+        </div>
+      </div>
+
+      <!-- Carte 4 : Pourquoi nous rejoindre ? -->
+      <div class="card aipe-why-card" style="margin-top:18px;">
+        <h3 style="color:var(--accent-pink); margin-bottom:12px;">💗 Pourquoi nous rejoindre ?</h3>
+        <div class="why-item">
+          <span class="why-dot pink">💗</span>
+          <div>
+            <strong>Pour nos enfants</strong>
+            <p>Vous leur montrez que l'école est aussi une aventure collective.</p>
+          </div>
+        </div>
+        <div class="why-item">
+          <span class="why-dot orange">📢</span>
+          <div>
+            <strong>Pour être entendus</strong>
+            <p>Chaque voix compte, chaque famille a sa place.</p>
+          </div>
+        </div>
+        <div class="why-item">
+          <span class="why-dot green">🌱</span>
+          <div>
+            <strong>Parce que sans parents engagés, l'association ne peut pas fonctionner</strong>
+            <p>Votre participation est essentielle ! Ensemble, faisons vivre notre école et créons de beaux souvenirs à nos enfants.</p>
+          </div>
+        </div>
+
+        <div class="aipe-contact-bar">
+          <a href="https://www.helloasso.com/associations/liste-independante-de-parents-d-eleves-de-primaire-et-maternelle-de-ferrieres-en-brie/adhesions/bulletin-d-adhesion" target="_blank" rel="noopener noreferrer" class="btn-helloasso full">
+            🎟️ Bulletin d'adhésion en ligne (HelloAsso)
+          </a>
+          <div class="aipe-social-row">
+            <a href="mailto:aipe.ferrieres@gmail.com" class="social-pill">✉️ aipe.ferrieres@gmail.com</a>
+            <a href="https://www.instagram.com/aipe.77164/" target="_blank" rel="noopener noreferrer" class="social-pill">📸 Instagram @aipe.77164</a>
+            <a href="https://www.facebook.com/p/AIPE-Groupe-scolaire-de-la-Tafarette-de-Ferri%C3%A8res-en-Brie-61552031060875/" target="_blank" rel="noopener noreferrer" class="social-pill">📘 Facebook AIPE</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 3. AGENDA ================= -->
+    <section id="sec-agenda" class="page-section">
+      <h2 class="page-title">📅 Agenda scolaire & AIPE</h2>
+
+      <!-- Légende calendrier -->
+      <div class="cal-legend">
+        <span><i class="leg-dot" style="background:#008FA3;"></i> Maternelle</span>
+        <span><i class="leg-dot" style="background:#F28C28;"></i> Élémentaire</span>
+        <span><i class="leg-dot" style="background:#7CB832;"></i> Commun</span>
+        <span><i class="leg-dot" style="background:#F5C242;"></i> Vacances Zone C</span>
+        <span><i class="leg-dot" style="background:#E85A71;"></i> Férié</span>
+      </div>
+
+      <!-- Grille calendrier mensuel français -->
+      <div class="cal-grid-wrap">
+        <div class="cal-toolbar">
+          <button type="button" class="cal-nav-btn" onclick="changeCalendarMonth(-1)">◀ Mois préc.</button>
+          <strong id="cal-month-label" class="cal-month-title">Décembre 2026</strong>
+          <button type="button" class="cal-nav-btn" onclick="changeCalendarMonth(1)">Mois suiv. ▶</button>
+        </div>
+        <div class="cal-weekdays">
+          <span>Lun</span><span>Mar</span><span>Mer</span><span>Jeu</span><span>Ven</span><span>Sam</span><span>Dim</span>
+        </div>
+        <div id="cal-days-grid" class="cal-days"></div>
+      </div>
+
+      <!-- Détail du jour sélectionné -->
+      <div id="cal-selected-detail" class="card"></div>
+
+      <!-- Panneau d'ajout RPE rétractable -->
+      <div id="agenda-rpe-add-panel"></div>
+
+      <!-- Liste filtrable des événements à venir -->
+      <h3 class="section-title" style="margin-top:18px;">📋 Liste des événements</h3>
+      <div class="filter-bar">
+        <button type="button" class="chip active" onclick="setAgendaFilter('Tous', this)">Tous</button>
+        <button type="button" class="chip" onclick="setAgendaFilter('Maternelle', this)">Maternelle</button>
+        <button type="button" class="chip" onclick="setAgendaFilter('Elementaire', this)">Élémentaire</button>
+        <button type="button" class="chip" onclick="setAgendaFilter('Les deux', this)">Les deux</button>
+      </div>
+      <div id="agenda-list"></div>
+    </section>
+
+    <!-- ================= 4. PRÉVENTION ================= -->
+    <section id="sec-prevention" class="page-section">
+      <div class="section-heading-row">
+        <h2 class="page-title" style="margin-bottom:0;">🛡️ Espace Prévention</h2>
+        <button type="button" id="btn-prev-quick-add" class="btn-edit hidden" onclick="togglePrevQuickAdd()">➕ Ajouter une fiche</button>
+      </div>
+      <p style="font-size:0.88rem; color:var(--text-muted); margin-bottom:12px;">
+        Fiches éducatives et ressources pour accompagner le dialogue parents-enfants. Cliquez sur une fiche pour ouvrir le détail et les supports.
+      </p>
+
+      <!-- Formulaire rapide RPE Prévention avec copier-coller d'image vers Google Drive -->
+      <div id="prev-quick-add-box" class="card hidden" style="border:2px solid var(--primary);">
+        <h4 style="margin-bottom:10px; color:var(--primary-dark);">➕ Nouvelle fiche Prévention (Espace RPE)</h4>
+        <form id="prev-quick-form" onsubmit="submitPrevQuickForm(event)">
+          <div class="form-row-2">
+            <div class="form-group">
+              <label>Thème *</label>
+              <select name="Theme" class="form-control" required>
+                <option value="Harcèlement">Harcèlement</option>
+                <option value="Écrans & Numérique">Écrans & Numérique</option>
+                <option value="Sommeil & Santé">Sommeil & Santé</option>
+                <option value="Émotions & Bien-être">Émotions & Bien-être</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Niveau *</label>
+              <select name="Niveau" class="form-control" required>
+                <option value="Maternelle">Maternelle</option>
+                <option value="Elementaire">Élémentaire</option>
+                <option value="Tous niveaux">Tous niveaux</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Titre de la fiche *</label>
+            <input type="text" name="Titre_Fiche" class="form-control" required placeholder="Ex : Comprendre et prévenir le harcèlement à l'école">
+          </div>
+          <div class="form-group">
+            <label>Contenu détaillé (Parents & Enfants) *</label>
+            <textarea name="Contenu_Adulte_Enfant" class="form-control" rows="4" required placeholder="Conseils pratiques, repères par âge, mots pour en parler avec son enfant..."></textarea>
+          </div>
+          <div class="form-group">
+            <label>Coller une image / affiche (Ctrl+V ou Cmd+V → enregistrée sur Google Drive)</label>
+            <div id="prev-paste-zone" class="paste-drop-zone" tabindex="0">
+              📋 Cliquez ici puis faites <strong>Ctrl+V</strong> (ou collez une capture d'écran) pour ajouter une image
+            </div>
+            <input type="hidden" name="Images_Drive" id="prev-images-drive-input" value="">
+            <div id="prev-paste-preview" class="paste-preview-grid"></div>
+          </div>
+          <div class="form-group">
+            <label>Livre ou lien ressource (optionnel)</label>
+            <input type="text" name="Ressource_Livre_Lien" class="form-control" placeholder="Ex : Livre jeunesse ou lien officiel">
+          </div>
+          <div class="form-group">
+            <label>Pièces jointes (liens PDF / Drive séparés par des virgules, optionnel)</label>
+            <input type="text" name="Pieces_Jointes" class="form-control" placeholder="https://...">
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button type="submit" id="prev-quick-submit-btn" class="btn-primary">💾 Publier la fiche</button>
+            <button type="button" class="chip" onclick="togglePrevQuickAdd(false)">Annuler</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="filter-bar">
+        <button type="button" class="chip active" onclick="setPreventionTheme('Tous', this)">Tous thèmes</button>
+        <button type="button" class="chip" onclick="setPreventionTheme('Harcèlement', this)">Harcèlement</button>
+        <button type="button" class="chip" onclick="setPreventionTheme('Écrans & Numérique', this)">Écrans</button>
+        <button type="button" class="chip" onclick="setPreventionTheme('Sommeil & Santé', this)">Sommeil & Santé</button>
+        <button type="button" class="chip" onclick="setPreventionTheme('Émotions & Bien-être', this)">Émotions</button>
+      </div>
+      <div id="prevention-list"></div>
+    </section>
+
+    <!-- ================= 5. ÉCHANGES / FAQ & INFOS ================= -->
+    <section id="sec-echanges" class="page-section">
+      <h2 class="page-title">💬 Échanges, FAQ & Infos Pratiques</h2>
+
+      <!-- Bandeau d'alerte obligatoire -->
+      <div class="alert-danger-box">
+        <strong>⚠️ Information importante :</strong> Cette boîte à questions est destinée uniquement aux questions générales concernant la vie scolaire et les actions des RPE. <strong>Elle ne permet pas de signaler une situation de danger ou de maltraitance.</strong> En cas d'urgence ou d'inquiétude pour un enfant, contactez immédiatement :
+        <ul class="emergency-list">
+          <li><strong>119</strong> — Allô Enfance en Danger (appel gratuit et confidentiel 24h/24)</li>
+          <li><strong>15 / 112</strong> — Urgences médicales ou secours</li>
+          <li><strong>Direction de l'école</strong> ou services sociaux compétents</li>
         </ul>
       </div>
 
+      <!-- Boîte à questions -->
       <div class="card">
-        <h3 style="margin-bottom:8px;">3. Données personnelles, Hébergement & RGPD</h3>
-        <p style="font-size:0.9rem; margin-bottom:8px;">La consultation de l'application ne nécessite aucune inscription ni création de compte. L'AIPE ne dépose aucun cookie publicitaire ni traceur individuel.</p>
-        <p style="font-size:0.9rem;"><strong>Hébergement technique :</strong> L'interface est hébergée sur GitHub Pages (GitHub Inc.) et les contenus sont stockés sur Google Drive / Google Sheets (Google Ireland Ltd). Comme tout service web, ces prestataires techniques peuvent traiter des journaux de connexion (tels que l'adresse IP) à des fins de sécurité et de maintenance conformément à leurs politiques de confidentialité respectives. Par transparence, aucun anonymat technique absolu sur le réseau Internet ne peut être garanti.</p>
-      </div>
-    </section>
-
-    <!-- 7. ADMINISTRATION RPE -->
-    <section id="sec-admin" class="section">
-      <h2 class="page-title">🔒 Espace Administration RPE</h2>
-      <p class="page-subtitle">Gestion des contenus, modération et statistiques de consultation.</p>
-
-      <div id="admin-login-box" class="card">
-        <form onsubmit="loginAdmin(event)">
-          <div class="form-group">
-            <label>Identifiant RPE</label>
-            <input type="text" id="adm-user" class="form-control" required placeholder="Ex : claire.b">
+        <h3 style="margin-bottom:8px; color:var(--primary-dark);">✉️ Poser une question aux RPE</h3>
+        <p style="font-size:0.84rem; color:var(--text-muted); margin-bottom:12px;">
+          Votre question est transmise à l'équipe AIPE (modération avant publication dans la FAQ publique, sans données nominatives).
+        </p>
+        <form onsubmit="submitPublicQuestion(event)">
+          <div class="form-row-2">
+            <div class="form-group">
+              <label>Votre prénom ou pseudo (optionnel)</label>
+              <input type="text" name="pseudo" class="form-control" placeholder="Ex : Parent de CP">
+            </div>
+            <div class="form-group">
+              <label>École concernée</label>
+              <select name="ecole" class="form-control">
+                <option value="Les deux">Les deux écoles</option>
+                <option value="Maternelle">Maternelle de la Taffarette</option>
+                <option value="Elementaire">Élémentaire de la Taffarette</option>
+              </select>
+            </div>
           </div>
           <div class="form-group">
-            <label>Code d'accès personnel</label>
-            <input type="password" id="adm-pass" class="form-control" required placeholder="••••••••">
+            <label>Votre question *</label>
+            <textarea name="question" class="form-control" rows="3" required placeholder="Écrivez votre question concernant la vie scolaire, la cantine, le périscolaire..."></textarea>
           </div>
-          <button type="submit" class="btn-primary">Se connecter</button>
-          <p id="adm-login-error" style="color:#B8253C; margin-top:8px; font-size:0.88rem;"></p>
+          <button type="submit" id="btn-submit-question" class="btn-primary">Envoyer ma question aux RPE</button>
         </form>
       </div>
 
-      <div id="admin-dashboard" style="display:none;">
-        <div class="card" style="display:flex; justify-content:space-between; align-items:center;">
-          <div>
-            <strong id="adm-welcome">Connecté</strong>
-            <p style="font-size:0.8rem; color:var(--text-muted);">Vos ajouts et modifications sont signés à votre nom.</p>
-          </div>
-          <button class="chip" onclick="logoutAdmin()">Déconnexion</button>
-        </div>
+      <!-- FAQ Publique -->
+      <h3 class="section-title" style="margin-top:18px;">❓ Foire Aux Questions (FAQ)</h3>
+      <div id="faq-list"></div>
 
-        <h3 style="margin:14px 0 8px; font-size:1rem;">📊 Indicateurs de consultation</h3>
-        <div class="stats-grid" id="admin-stats"></div>
+      <!-- Écoles & Contacts utiles -->
+      <h3 class="section-title" style="margin-top:20px;">🏫 Écoles & Contacts utiles</h3>
+      <div id="ecoles-list"></div>
 
-        <div class="filter-bar">
-          <button class="chip active" onclick="switchAdminTab('questions', this)">📥 Questions</button>
-          <button class="chip" onclick="switchAdminTab('Actualites', this)">📰 Actualités</button>
-          <button class="chip" onclick="switchAdminTab('Agenda', this)">📅 Agenda</button>
-          <button class="chip" onclick="switchAdminTab('Prevention', this)">💛 Prévention</button>
-          <button class="chip" onclick="switchAdminTab('FAQ', this)">💬 FAQ</button>
-          <button class="chip" onclick="switchAdminTab('Ecoles', this)">🏫 Écoles</button>
-          <button class="chip" onclick="switchAdminTab('RPE', this)">👥 RPE</button>
-        </div>
+      <!-- Vos Représentants RPE -->
+      <h3 class="section-title" style="margin-top:20px;">👥 Vos Représentants de Parents d'Élèves</h3>
+      <div id="rpe-list"></div>
 
-        <div id="admin-tab-content"></div>
+      <!-- Mentions légales & RGPD -->
+      <div class="card" style="margin-top:20px; background:#F2F8FA;">
+        <h4 style="color:var(--primary-dark); margin-bottom:6px;">⚖️ Mentions légales & Confidentialité</h4>
+        <p style="font-size:0.8rem; color:var(--text-muted); line-height:1.5;">
+          <strong>Éditeur :</strong> Association Indépendante des Parents d'Élèves (AIPE) de Ferrières-en-Brie — Contact : aipe.ferrieres@gmail.com.<br>
+          <strong>Hébergement :</strong> GitHub Inc. (GitHub Pages) et Google Ireland Ltd (Google Workspace / Drive). Aucun cookie publicitaire n'est déposé par l'AIPE ; les hébergeurs techniques peuvent traiter des journaux techniques (adresses IP) à des fins de sécurité.<br>
+          <strong>Protection de l'enfance & Données :</strong> Aucun compte enfant n'est créé. Aucune photo ni nom d'enfant n'est publié sans autorisation écrite préalable. Les fiches prévention sont purement éducatives et ne remplacent pas un avis médical.
+        </p>
       </div>
     </section>
 
-    <footer class="footer-links">
-      AIPE Ferrières-en-Brie • <a onclick="navigate('legal')">Mentions légales, Sécurité & RGPD</a>
-    </footer>
+    <!-- ================= 6. ESPACE ADMIN RPE ================= -->
+    <section id="sec-admin" class="page-section">
+      <div class="section-heading-row">
+        <h2 class="page-title" style="margin-bottom:0;">🔐 Espace Administration RPE</h2>
+        <button type="button" class="btn-del" onclick="logoutAdmin()">Déconnexion</button>
+      </div>
+      <p id="admin-welcome-msg" style="font-size:0.88rem; color:var(--primary-dark); font-weight:700; margin-bottom:12px;"></p>
+
+      <div class="filter-bar" id="admin-tabs-bar">
+        <button type="button" class="chip active" onclick="switchAdminTab('questions', this)">📥 Questions reçues</button>
+        <button type="button" class="chip" onclick="switchAdminTab('Actualites', this)">📰 Actualités</button>
+        <button type="button" class="chip" onclick="switchAdminTab('Agenda', this)">📅 Agenda</button>
+        <button type="button" class="chip" onclick="switchAdminTab('Prevention', this)">🛡️ Prévention</button>
+        <button type="button" class="chip" onclick="switchAdminTab('FAQ', this)">❓ FAQ</button>
+        <button type="button" class="chip" onclick="switchAdminTab('Ecoles', this)">🏫 Écoles</button>
+        <button type="button" class="chip" onclick="switchAdminTab('RPE', this)">👥 Équipe RPE</button>
+      </div>
+
+      <div id="admin-tab-content"></div>
+    </section>
 
   </main>
 
-  <!-- Bulle détaillée Prévention (fermeture par croix × en haut à droite ou clic extérieur) -->
-  <div id="prev-modal-backdrop" class="prev-modal-backdrop" onclick="handlePreventionBackdropClick(event)">
+  <!-- Modale Connexion RPE -->
+  <div id="admin-login-backdrop" class="prev-modal-backdrop" onclick="if(event.target===this) closeAdminLoginModal()">
+    <div class="prev-modal-bubble" style="max-width:400px;">
+      <button type="button" class="prev-modal-close" onclick="closeAdminLoginModal()" aria-label="Fermer">×</button>
+      <h3 style="color:var(--primary-dark); margin-bottom:6px;">🔐 Connexion Espace RPE</h3>
+      <p style="font-size:0.84rem; color:var(--text-muted); margin-bottom:14px;">
+        Accès réservé aux membres administrateurs de l'AIPE Ferrières-en-Brie.
+      </p>
+      <form onsubmit="submitAdminLogin(event)">
+        <div class="form-group">
+          <label>Identifiant RPE</label>
+          <input type="text" id="login-id" class="form-control" required autocomplete="username">
+        </div>
+        <div class="form-group">
+          <label>Mot de passe</label>
+          <input type="password" id="login-pwd" class="form-control" required autocomplete="current-password">
+        </div>
+        <button type="submit" id="btn-login-submit" class="btn-primary" style="width:100%;">Se connecter</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Bulle détaillée Prévention -->
+  <div id="prev-modal-backdrop" class="prev-modal-backdrop" onclick="handlePrevBackdropClick(event)">
     <div class="prev-modal-bubble" role="dialog" aria-modal="true" aria-labelledby="prev-modal-title">
-      <button type="button" class="prev-modal-close" onclick="closePreventionBubble()" aria-label="Fermer la bulle">×</button>
+      <button type="button" class="prev-modal-close" onclick="closePreventionBubble()" aria-label="Fermer la fenêtre">×</button>
       <div id="prev-modal-body"></div>
     </div>
   </div>
 
-  
-  <!-- Bulle détaillée Événement Agenda (lecture + édition/suppression RPE) -->
+  <!-- Bulle détaillée Événement Agenda -->
   <div id="event-modal-backdrop" class="prev-modal-backdrop" onclick="handleEventBackdropClick(event)">
     <div class="prev-modal-bubble" role="dialog" aria-modal="true" aria-labelledby="event-modal-title">
       <button type="button" class="prev-modal-close" onclick="closeEventBubble()" aria-label="Fermer la fenêtre">×</button>
@@ -297,21 +491,27 @@
     </div>
   </div>
 
+  <!-- Barre de navigation inférieure mobile (5 onglets dont L'AIPE) -->
   <nav class="bottom-nav">
-    <button class="nav-item active" id="nav-accueil" onclick="navigate('accueil')">
-      <span class="nav-icon">🏠</span><span>Accueil</span>
+    <button type="button" class="nav-item active" data-target="accueil" onclick="navigateTo('accueil')">
+      <span class="nav-icon">🏠</span>
+      <span class="nav-label">Accueil</span>
     </button>
-    <button class="nav-item" id="nav-agenda" onclick="navigate('agenda')">
-      <span class="nav-icon">📅</span><span>Agenda</span>
+    <button type="button" class="nav-item" data-target="aipe" onclick="navigateTo('aipe')">
+      <span class="nav-icon">🤝</span>
+      <span class="nav-label">L'AIPE</span>
     </button>
-    <button class="nav-item" id="nav-prevention" onclick="navigate('prevention')">
-      <span class="nav-icon">💛</span><span>Prévention</span>
+    <button type="button" class="nav-item" data-target="agenda" onclick="navigateTo('agenda')">
+      <span class="nav-icon">📅</span>
+      <span class="nav-label">Agenda</span>
     </button>
-    <button class="nav-item" id="nav-faq" onclick="navigate('faq')">
-      <span class="nav-icon">💬</span><span>FAQ</span>
+    <button type="button" class="nav-item" data-target="prevention" onclick="navigateTo('prevention')">
+      <span class="nav-icon">🛡️</span>
+      <span class="nav-label">Prévention</span>
     </button>
-    <button class="nav-item" id="nav-ecoles" onclick="navigate('ecoles')">
-      <span class="nav-icon">🏫</span><span>Écoles & RPE</span>
+    <button type="button" class="nav-item" data-target="echanges" onclick="navigateTo('echanges')">
+      <span class="nav-icon">💬</span>
+      <span class="nav-label">Échanges</span>
     </button>
   </nav>
 
