@@ -13,6 +13,14 @@
 </head>
 <body>
 
+  <!-- Couche décorative saisonnière légère (particules + marges latérales + frise basse) -->
+  <div id="theme-bg-fx" class="theme-bg-fx" aria-hidden="true"></div>
+  <div id="theme-side-scene" class="theme-side-scene" aria-hidden="true"></div>
+  <div id="theme-bottom-scene" class="theme-bottom-scene" aria-hidden="true"></div>
+
+  <!-- Bandeau d'aperçu en direct (uniquement en prévisualisation RPE) -->
+  <div id="admin-theme-preview-bar" class="admin-theme-preview-bar hidden"></div>
+
   <!-- En-tête officiel AIPE -->
   <header class="app-header">
     <div class="header-inner">
@@ -27,6 +35,7 @@
         🔒 RPE
       </button>
     </div>
+    <div id="theme-header-garland" class="theme-header-garland" aria-hidden="true"></div>
   </header>
 
   <main class="app-container">
@@ -34,6 +43,9 @@
     <!-- ================= 1. ACCUEIL ================= -->
     <section id="sec-accueil" class="page-section active">
       <div class="hero-card">
+        <div id="theme-hero-decor" class="theme-hero-decor" aria-hidden="true"></div>
+        <button type="button" id="theme-april-fish" class="theme-april-fish hidden" onclick="triggerAprilFishJoke()" aria-label="Poisson d'avril surprise" title="Touche-moi !">🐟</button>
+        <div id="theme-hero-pill" class="theme-hero-pill hidden"></div>
         <span class="hero-badge">Parents d'élèves indépendants • Depuis 1989</span>
         <h2>Bienvenue sur l'espace des familles de la Taffarette</h2>
         <p>Retrouvez toute l'actualité scolaire, le menu de la cantine, le calendrier des événements, les fiches prévention et posez vos questions à vos représentants de parents d'élèves.</p>
@@ -475,12 +487,8 @@
         </form>
       </div>
 
-      <div class="filter-bar">
+      <div class="filter-bar" id="prevention-filter-bar">
         <button type="button" class="chip active" onclick="setPreventionTheme('Tous', this)">Tous thèmes</button>
-        <button type="button" class="chip" onclick="setPreventionTheme('Harcèlement', this)">Harcèlement</button>
-        <button type="button" class="chip" onclick="setPreventionTheme('Écrans & Numérique', this)">Écrans</button>
-        <button type="button" class="chip" onclick="setPreventionTheme('Sommeil & Santé', this)">Sommeil & Santé</button>
-        <button type="button" class="chip" onclick="setPreventionTheme('Émotions & Bien-être', this)">Émotions</button>
       </div>
       <div id="prevention-list"></div>
     </section>
@@ -558,6 +566,7 @@
         <button type="button" class="chip" onclick="switchAdminTab('FAQ', this)">❓ FAQ</button>
         <button type="button" class="chip" onclick="switchAdminTab('Ecoles', this)">🏫 Écoles</button>
         <button type="button" class="chip" onclick="switchAdminTab('RPE', this)">👥 Équipe RPE</button>
+        <button type="button" class="chip" onclick="switchAdminTab('themes', this)">🎨 Thèmes</button>
       </div>
 
       <div id="admin-tab-content"></div>

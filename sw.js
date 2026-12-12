@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aipe-ferrieres-v10';
+const CACHE_NAME = 'aipe-ferrieres-v11';
 const ASSETS = [
   './',
   './index.html',
@@ -27,6 +27,9 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
+  const url = event.request.url || '';
+  // Ne jamais intercepter ni mettre en cache les appels API Google Apps Script
+  if (url.includes('script.google.com') || url.includes('script.googleusercontent.com')) return;
   event.respondWith(
     fetch(event.request).catch(() => caches.match(event.request))
   );

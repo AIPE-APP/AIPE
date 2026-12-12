@@ -117,7 +117,24 @@ const DEMO_DATA = {
   ]
 };
 
-let appData = JSON.parse(JSON.stringify(DEMO_DATA));
+const PUBLIC_DATA_CACHE_KEY = "aipe_public_data_cache_v1";
+
+function createEmptyAppData() {
+  return {
+    conseilMois: DEFAULT_CONSEIL_MOIS,
+    menuSemaine: { titre: "", imageUrl: "", dateMaj: "" },
+    actualites: [],
+    agenda: [],
+    prevention: [],
+    faq: [],
+    ecoles: [],
+    rpe: []
+  };
+}
+
+let appData = API_URL ? createEmptyAppData() : JSON.parse(JSON.stringify(DEMO_DATA));
+let hasLoadedLiveData = !API_URL;
+let isLoadingPublicData = Boolean(API_URL);
 let adminSession = null;
 let adminDashboardData = null;
 let currentAdminTab = "questions";
@@ -132,6 +149,8 @@ let uploadedPrevImages = [];
 // ================= INITIALISATION =================
 document.addEventListener("DOMContentLoaded", () => {
   initPasteZones();
+  hydratePublicDataFromCache();
+  initSeasonalThemes();
   renderAll();
   if (API_URL) {
     fetchPublicData();
@@ -231,28 +250,77 @@ function getEcoleBadge(ecole) {
 }
 
 // ================= CHARGEMENT DONNÉES API =================
+function hydratePublicDataFromCache() {
+  if (!API_URL) return;
+  try {
+    const raw = localStorage.getItem(PUBLIC_DATA_CACHE_KEY);
+    if (!raw) return;
+    const cached = JSON.parse(raw);
+    if (cached && typeof cached === "object") {
+      appData = {
+        ...createEmptyAppData(),
+        ...cached,
+        agenda: (cached.agenda || []).map(normalizeEventRecord),
+        conseilMois: (cached.conseilMois && cached.conseilMois.trim()) ? cached.conseilMois : DEFAULT_CONSEIL_MOIS,
+        menuSemaine: cached.menuSemaine || { titre: "", imageUrl: "", dateMaj: "" }
+      };
+      hasLoadedLiveData = true;
+    }
+  } catch (e) {
+    // Cache local corrompu ignoré
+  }
+}
+
 function applyPublicPayload(json) {
   if (!json) return;
-  appData = {
-    ...appData,
-    ...json,
-    agenda: (json.agenda || []).map(normalizeEventRecord),
+  const nextData = {
     conseilMois: (json.conseilMois && json.conseilMois.trim()) ? json.conseilMois : (appData.conseilMois || DEFAULT_CONSEIL_MOIS),
-    menuSemaine: json.menuSemaine || appData.menuSemaine || { titre: "", imageUrl: "", dateMaj: "" }
+    menuSemaine: json.menuSemaine || appData.menuSemaine || { titre: "", imageUrl: "", dateMaj: "" },
+    actualites: Array.isArray(json.actualites) ? json.actualites : (appData.actualites || []),
+    agenda: Array.isArray(json.agenda) ? json.agenda.map(normalizeEventRecord) : (appData.agenda || []),
+    prevention: Array.isArray(json.prevention) ? json.prevention : (appData.prevention || []),
+    faq: Array.isArray(json.faq) ? json.faq : (appData.faq || []),
+    ecoles: Array.isArray(json.ecoles) ? json.ecoles : (appData.ecoles || []),
+    rpe: Array.isArray(json.rpe) ? json.rpe : (appData.rpe || [])
   };
+  appData = nextData;
+  hasLoadedLiveData = true;
+  isLoadingPublicData = false;
+  try {
+    localStorage.setItem(PUBLIC_DATA_CACHE_KEY, JSON.stringify(nextData));
+  } catch (e) {
+    // Ignore storage quota errors
+  }
+  if (json.themeConfig) {
+    applyRemoteThemeConfig(json.themeConfig);
+  }
   renderAll();
 }
 
-async function fetchPublicData() {
+async function fetchPublicData(attempt = 1) {
   if (!API_URL) return;
+  isLoadingPublicData = true;
   try {
-    const res = await fetch(`${API_URL}?action=getPublicData`);
+    const res = await fetch(`${API_URL}?action=getPublicData&_t=${Date.now()}`, {
+      cache: "no-store"
+    });
     const json = await res.json();
-    if (json.status === "success") {
+    if (json && json.status === "success") {
       applyPublicPayload(json);
+      return;
     }
+    throw new Error("Réponse API incomplète");
   } catch (e) {
-    console.warn("Mode hors-ligne ou démonstration actif.");
+    if (attempt < 2) {
+      setTimeout(() => fetchPublicData(attempt + 1), 1500);
+      return;
+    }
+    isLoadingPublicData = false;
+    if (!hasLoadedLiveData) {
+      appData = JSON.parse(JSON.stringify(DEMO_DATA));
+    }
+    renderAll();
+    console.warn("Synchronisation hors-ligne ou temporairement indisponible.");
   }
 }
 
@@ -298,39 +366,47 @@ function renderHome() {
   }
 
   const evContainer = document.getElementById("home-events-list");
-  const events = (appData.agenda || []).slice(0, 3);
-  evContainer.innerHTML = events.length ? events.map(ev => `
-    <div class="card event-card-clickable" onclick="openEventBubble('${escapeAttr(ev.ID)}')">
-      <div class="card-header">
-        <span class="card-title">${escapeHtml(ev.Titre)}</span>
-        ${getEcoleBadge(ev.Ecole)}
+  if (isLoadingPublicData && !hasLoadedLiveData) {
+    evContainer.innerHTML = `<div class="card"><p style="color:var(--text-muted); font-size:0.9rem;">⏳ Chargement des prochains rendez-vous...</p></div>`;
+  } else {
+    const events = (appData.agenda || []).slice(0, 3);
+    evContainer.innerHTML = events.length ? events.map(ev => `
+      <div class="card event-card-clickable" onclick="openEventBubble('${escapeAttr(ev.ID)}')">
+        <div class="card-header">
+          <span class="card-title">${escapeHtml(ev.Titre)}</span>
+          ${getEcoleBadge(ev.Ecole)}
+        </div>
+        <p style="font-size:0.85rem; color:var(--primary-dark); font-weight:600;">
+          📆 ${escapeHtml(formatEventDateTimeLine(ev))} • 📍 ${escapeHtml(ev.Lieu)}
+        </p>
       </div>
-      <p style="font-size:0.85rem; color:var(--primary-dark); font-weight:600;">
-        📆 ${escapeHtml(formatEventDateTimeLine(ev))} • 📍 ${escapeHtml(ev.Lieu)}
-      </p>
-    </div>
-  `).join("") : `<p style="color:var(--text-muted); font-size:0.9rem;">Aucun événement programmé prochainement.</p>`;
+    `).join("") : `<p style="color:var(--text-muted); font-size:0.9rem;">Aucun événement programmé prochainement.</p>`;
+  }
 
   const actusContainer = document.getElementById("home-actus-list");
-  const actus = appData.actualites || [];
-  actusContainer.innerHTML = actus.length ? actus.map(a => `
-    <div class="card">
-      <div class="card-header">
-        <span class="card-title">${escapeHtml(a.Titre)}</span>
-        <span class="badge badge-mat">${escapeHtml(a.Categorie || "Info")}</span>
+  if (isLoadingPublicData && !hasLoadedLiveData) {
+    actusContainer.innerHTML = `<div class="card"><p style="color:var(--text-muted); font-size:0.9rem;">⏳ Chargement des actualités...</p></div>`;
+  } else {
+    const actus = appData.actualites || [];
+    actusContainer.innerHTML = actus.length ? actus.map(a => `
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">${escapeHtml(a.Titre)}</span>
+          <span class="badge badge-mat">${escapeHtml(a.Categorie || "Info")}</span>
+        </div>
+        <p style="font-size:0.9rem; white-space:pre-line; margin-bottom:8px;">${escapeHtml(a.Contenu)}</p>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+          <span style="font-size:0.76rem; color:var(--text-muted);">Publié le ${escapeHtml(formatIsoFr(a.Date_Publication || a.Date_Pub || ""))}</span>
+          ${adminSession ? `
+            <div class="admin-actions" style="margin-top:0;">
+              <button type="button" class="btn-edit" onclick="editHomeActu('${escapeAttr(a.ID)}')">✏️ Modifier</button>
+              <button type="button" class="btn-del" onclick="deleteHomeActu('${escapeAttr(a.ID)}')">🗑️ Supprimer</button>
+            </div>
+          ` : ""}
+        </div>
       </div>
-      <p style="font-size:0.9rem; white-space:pre-line; margin-bottom:8px;">${escapeHtml(a.Contenu)}</p>
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
-        <span style="font-size:0.76rem; color:var(--text-muted);">Publié le ${escapeHtml(formatIsoFr(a.Date_Publication || a.Date_Pub || ""))}</span>
-        ${adminSession ? `
-          <div class="admin-actions" style="margin-top:0;">
-            <button type="button" class="btn-edit" onclick="editHomeActu('${escapeAttr(a.ID)}')">✏️ Modifier</button>
-            <button type="button" class="btn-del" onclick="deleteHomeActu('${escapeAttr(a.ID)}')">🗑️ Supprimer</button>
-          </div>
-        ` : ""}
-      </div>
-    </div>
-  `).join("") : `<div class="card"><p>Aucune actualité publiée pour le moment.</p></div>`;
+    `).join("") : `<div class="card"><p>Aucune actualité publiée pour le moment.</p></div>`;
+  }
 }
 
 function toggleEditConseilHome(forceState) {
@@ -467,6 +543,10 @@ function getInitials(name) {
 function renderEquipe() {
   const rpeEl = document.getElementById("rpe-list");
   if (!rpeEl) return;
+  if (isLoadingPublicData && !hasLoadedLiveData) {
+    rpeEl.innerHTML = `<div class="card"><p style="color:var(--text-muted);">⏳ Chargement de l'équipe AIPE...</p></div>`;
+    return;
+  }
   const rpes = appData.rpe || [];
 
   rpeEl.innerHTML = rpes.length ? rpes.map(r => {
@@ -1511,8 +1591,28 @@ function setPreventionTheme(theme, btn) {
   renderPrevention();
 }
 
+function renderPreventionFilterBar() {
+  const bar = document.getElementById("prevention-filter-bar");
+  if (!bar) return;
+  const themes = Array.from(new Set((appData.prevention || []).map(p => String(p.Theme || "").trim()).filter(Boolean)));
+  if (currentPrevTheme !== "Tous" && !themes.includes(currentPrevTheme)) {
+    currentPrevTheme = "Tous";
+  }
+  bar.innerHTML = `
+    <button type="button" class="chip ${currentPrevTheme === "Tous" ? "active" : ""}" onclick="setPreventionTheme('Tous', this)">Tous thèmes</button>
+    ${themes.map(th => `
+      <button type="button" class="chip ${currentPrevTheme === th ? "active" : ""}" onclick="setPreventionTheme('${escapeAttr(th)}', this)">${escapeHtml(th)}</button>
+    `).join("")}
+  `;
+}
+
 function renderPrevention() {
+  renderPreventionFilterBar();
   const container = document.getElementById("prevention-list");
+  if (isLoadingPublicData && !hasLoadedLiveData) {
+    container.innerHTML = `<div class="card"><p style="color:var(--text-muted);">⏳ Chargement des fiches prévention...</p></div>`;
+    return;
+  }
   let list = appData.prevention || [];
   if (currentPrevTheme !== "Tous") {
     list = list.filter(p => p.Theme === currentPrevTheme);
@@ -1763,7 +1863,15 @@ async function submitAdminLogin(e) {
 function logoutAdmin() {
   adminSession = null;
   adminDashboardData = null;
+  previewThemeId = null;
+  closeHomeActuBox();
+  closeEquipeQuickForm();
+  toggleMenuEditor(false);
+  togglePrevQuickAdd(false);
+  toggleEditConseilHome(false);
+  applyCurrentTheme();
   renderAll();
+  if (API_URL) fetchPublicData();
   navigateTo("accueil");
 }
 
@@ -1776,15 +1884,23 @@ function switchAdminTab(tab, btn) {
 
 function renderAdminTab(tab) {
   const box = document.getElementById("admin-tab-content");
-  if (!box || !adminDashboardData) return;
+  if (!box || !adminDashboardData || !adminSession) return;
+
+  if (tab === "themes") {
+    renderAdminThemesTab(box);
+    return;
+  }
 
   if (tab === "questions") {
     const qs = adminDashboardData.questions || [];
-    box.innerHTML = qs.length ? qs.map(q => `
+    box.innerHTML = qs.length ? qs.map(q => {
+      const pseudo = q.Pseudo_Optionnel || q.Pseudo || "Anonyme";
+      const statut = q.Statut_Moderation || q.Statut || "En attente";
+      return `
       <div class="card">
         <div class="card-header">
-          <strong>${escapeHtml(q.Pseudo || "Anonyme")} (${escapeHtml(q.Ecole || "")})</strong>
-          <span class="badge ${q.Statut === 'Traité' ? 'badge-both' : 'badge-elem'}">${escapeHtml(q.Statut)}</span>
+          <strong>${escapeHtml(pseudo)} (${escapeHtml(q.Ecole || "")})</strong>
+          <span class="badge ${statut === 'Traité' ? 'badge-both' : 'badge-elem'}">${escapeHtml(statut)}</span>
         </div>
         <p style="font-size:0.9rem; margin-bottom:8px;">${escapeHtml(q.Question)}</p>
         <form onsubmit="submitAdminAnswer(event, '${escapeAttr(q.ID)}')">
@@ -1801,7 +1917,8 @@ function renderAdminTab(tab) {
           </div>
         </form>
       </div>
-    `).join("") : `<div class="card"><p>Aucune question reçue pour le moment.</p></div>`;
+    `;
+    }).join("") : `<div class="card"><p>Aucune question reçue pour le moment.</p></div>`;
     return;
   }
 
@@ -2029,4 +2146,947 @@ function syncLocalDemoAfterChange(table, mode, id, item) {
     appData[key] = appData[key].filter(x => String(x.ID) !== String(id));
   }
   if (adminDashboardData) adminDashboardData[key] = appData[key];
+}
+
+
+// ================= 8. THÈMES SAISONNIERS & FESTIFS (AUTOMATIQUES + ADMIN RPE) =================
+const THEME_STORAGE_KEY = "aipe_theme_config_v1";
+
+const DEFAULT_THEME_CONFIG = {
+  mode: "auto",             // "auto" | "manual" | "off"
+  forcedTheme: "classique",
+  enableHolidays: true,
+  enableSeasons: true,
+  fxLevel: "complet",       // "complet" | "discret" | "couleurs"
+  disabledThemes: [],
+  customDates: {}
+};
+
+const SEASONAL_THEMES_CATALOG = [
+  // ---- 7 Fêtes (prioritaires sur les saisons) ----
+  {
+    id: "rentree",
+    group: "fete",
+    name: "Rentrée scolaire",
+    emoji: "🎒",
+    defaultStart: "08-25",
+    defaultEnd: "09-10",
+    themeColor: "#007E91",
+    swatches: ["#008FA3", "#F5C242", "#E85A71"],
+    greeting: () => "🎒 Bonne rentrée scolaire à la Taffarette !",
+    periodLabel: "25 août → 10 sept."
+  },
+  {
+    id: "halloween",
+    group: "fete",
+    name: "Halloween",
+    emoji: "🎃",
+    defaultStart: "10-20",
+    defaultEnd: "11-02",
+    themeColor: "#D96B16",
+    swatches: ["#F28C28", "#5C356E", "#F5C242"],
+    greeting: () => "🎃 Joyeux Halloween aux familles de la Taffarette !",
+    periodLabel: "20 oct. → 2 nov."
+  },
+  {
+    id: "noel",
+    group: "fete",
+    name: "Noël",
+    emoji: "🎄",
+    defaultStart: "12-01",
+    defaultEnd: "12-26",
+    themeColor: "#0C5F54",
+    swatches: ["#0F7B6C", "#E85A71", "#F5C242"],
+    greeting: () => "🎄 Joyeuses fêtes de fin d'année à la Taffarette !",
+    periodLabel: "1er déc. → 26 déc."
+  },
+  {
+    id: "nouvelan",
+    group: "fete",
+    name: "Jour de l'An",
+    emoji: "🎆",
+    defaultStart: "12-27",
+    defaultEnd: "01-15",
+    themeColor: "#162E54",
+    swatches: ["#1B5E8A", "#F5C242", "#E85A71"],
+    greeting: (d) => {
+      const yr = d.getMonth() === 11 ? d.getFullYear() + 1 : d.getFullYear();
+      return `🎆 Bonne et heureuse année ${yr} à toutes les familles !`;
+    },
+    periodLabel: "27 déc. → 15 janv."
+  },
+  {
+    id: "carnaval",
+    group: "fete",
+    name: "Carnaval / Mardi Gras",
+    emoji: "🎭",
+    dynamic: "carnaval",
+    themeColor: "#E85A71",
+    swatches: ["#E85A71", "#F28C28", "#F5C242", "#7CB832", "#008FA3"],
+    greeting: () => "🎭 Vive le Carnaval à Ferrières-en-Brie !",
+    periodLabel: "Semaine de Mardi Gras (auto)"
+  },
+  {
+    id: "poissondavril",
+    group: "fete",
+    name: "Poisson d'Avril",
+    emoji: "🐟",
+    defaultStart: "04-01",
+    defaultEnd: "04-01",
+    themeColor: "#0092B3",
+    swatches: ["#00A5C4", "#F28C28", "#F5C242"],
+    greeting: () => "🐟 Poisson d'avril ! Ouvre l'œil sur l'application…",
+    periodLabel: "1er avril"
+  },
+  {
+    id: "paques",
+    group: "fete",
+    name: "Pâques",
+    emoji: "🐰",
+    dynamic: "paques",
+    themeColor: "#5E9C22",
+    swatches: ["#7CB832", "#F5C242", "#E85A71"],
+    greeting: () => "🐰 Joyeuses Pâques aux petits et grands !",
+    periodLabel: "Semaine de Pâques (auto)"
+  },
+  // ---- 4 Saisons officielles ----
+  {
+    id: "printemps",
+    group: "saison",
+    name: "Printemps",
+    emoji: "🌸",
+    defaultStart: "03-20",
+    defaultEnd: "06-20",
+    themeColor: "#5D9C26",
+    swatches: ["#7CB832", "#E85A71", "#008FA3"],
+    greeting: () => "🌸 Bon printemps à la Taffarette !",
+    periodLabel: "20 mars → 20 juin"
+  },
+  {
+    id: "ete",
+    group: "saison",
+    name: "Été",
+    emoji: "☀️",
+    defaultStart: "06-21",
+    defaultEnd: "09-22",
+    themeColor: "#0094A8",
+    swatches: ["#008FA3", "#F5C242", "#F28C28"],
+    greeting: () => "☀️ Bel été et bonnes vacances aux familles !",
+    periodLabel: "21 juin → 22 sept."
+  },
+  {
+    id: "automne",
+    group: "saison",
+    name: "Automne",
+    emoji: "🍂",
+    defaultStart: "09-23",
+    defaultEnd: "12-20",
+    themeColor: "#C96A1B",
+    swatches: ["#F28C28", "#C96A1B", "#7CB832"],
+    greeting: () => "🍂 Bel automne à Ferrières-en-Brie !",
+    periodLabel: "23 sept. → 20 déc."
+  },
+  {
+    id: "hiver",
+    group: "saison",
+    name: "Hiver",
+    emoji: "❄️",
+    defaultStart: "12-21",
+    defaultEnd: "03-19",
+    themeColor: "#0B7FA0",
+    swatches: ["#0B7FA0", "#008FA3", "#B9DBEC"],
+    greeting: () => "❄️ Bel hiver à toutes les familles !",
+    periodLabel: "21 déc. → 19 mars"
+  },
+  // ---- Classique AIPE ----
+  {
+    id: "classique",
+    group: "neutre",
+    name: "Classique AIPE",
+    emoji: "🔵",
+    themeColor: "#008FA3",
+    swatches: ["#008FA3", "#E85A71", "#F28C28", "#7CB832", "#F5C242"],
+    greeting: () => "",
+    periodLabel: "Charte originale"
+  }
+];
+
+const APRIL_FISH_JOKES = [
+  "🐟 Poisson d'avril ! Aujourd'hui à la cantine : frites au chocolat ? (On plaisante !)",
+  "🐠 Bloub bloub ! Tu as trouvé le poisson caché de l'AIPE !",
+  "🐡 Poisson d'avril ! Pas de devoirs ce soir… enfin, demande quand même à la maîtresse ou au maître 😉",
+  "🐟 Bravo petit détective ! Un poisson tout sourire rien que pour toi !"
+];
+
+let themeConfig = JSON.parse(JSON.stringify(DEFAULT_THEME_CONFIG));
+let previewThemeId = null;
+let aprilFishClickCount = 0;
+
+// Calcul officiel du Dimanche de Pâques (algorithme de Meeus/Jones/Butcher)
+function computeEasterDate(year) {
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  const day = ((h + l - 7 * m + 114) % 31) + 1;
+  return new Date(year, month - 1, day, 12, 0, 0);
+}
+
+function addDays(dateObj, days) {
+  const copy = new Date(dateObj.getTime());
+  copy.setDate(copy.getDate() + days);
+  return copy;
+}
+
+function toMonthDay(dateObj) {
+  const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+  const d = String(dateObj.getDate()).padStart(2, "0");
+  return `${m}-${d}`;
+}
+
+function formatMonthDayFr(mmdd) {
+  if (!mmdd || !/^\d{2}-\d{2}$/.test(mmdd)) return "";
+  const [m, d] = mmdd.split("-");
+  const months = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+  return `${Number(d)} ${months[Number(m) - 1] || m}`;
+}
+
+function getThemeWindowForYear(themeMeta, year, configObj) {
+  const custom = (configObj && configObj.customDates && configObj.customDates[themeMeta.id]) || null;
+  if (custom && /^\d{2}-\d{2}$/.test(custom.start) && /^\d{2}-\d{2}$/.test(custom.end)) {
+    return { start: custom.start, end: custom.end, isCustom: true };
+  }
+  if (themeMeta.dynamic === "paques") {
+    const easter = computeEasterDate(year);
+    return {
+      start: toMonthDay(addDays(easter, -7)),
+      end: toMonthDay(addDays(easter, 1)),
+      isCustom: false
+    };
+  }
+  if (themeMeta.dynamic === "carnaval") {
+    const easter = computeEasterDate(year);
+    const mardiGras = addDays(easter, -47);
+    return {
+      start: toMonthDay(addDays(mardiGras, -5)),
+      end: toMonthDay(addDays(mardiGras, 1)),
+      isCustom: false
+    };
+  }
+  return {
+    start: themeMeta.defaultStart || "",
+    end: themeMeta.defaultEnd || "",
+    isCustom: false
+  };
+}
+
+function isMonthDayInRange(mmdd, startMmdd, endMmdd) {
+  if (!mmdd || !startMmdd || !endMmdd) return false;
+  if (startMmdd <= endMmdd) {
+    return mmdd >= startMmdd && mmdd <= endMmdd;
+  }
+  // Période à cheval sur deux années (ex : 12-27 -> 01-15 ou 12-21 -> 03-19)
+  return mmdd >= startMmdd || mmdd <= endMmdd;
+}
+
+function sanitizeThemeConfig(raw) {
+  const base = JSON.parse(JSON.stringify(DEFAULT_THEME_CONFIG));
+  if (!raw || typeof raw !== "object") return base;
+  if (["auto", "manual", "off"].includes(raw.mode)) base.mode = raw.mode;
+  if (SEASONAL_THEMES_CATALOG.some(t => t.id === raw.forcedTheme)) base.forcedTheme = raw.forcedTheme;
+  if (typeof raw.enableHolidays === "boolean") base.enableHolidays = raw.enableHolidays;
+  if (typeof raw.enableSeasons === "boolean") base.enableSeasons = raw.enableSeasons;
+  if (["complet", "discret", "couleurs"].includes(raw.fxLevel)) base.fxLevel = raw.fxLevel;
+  if (Array.isArray(raw.disabledThemes)) {
+    base.disabledThemes = raw.disabledThemes.filter(id => SEASONAL_THEMES_CATALOG.some(t => t.id === id));
+  }
+  if (raw.customDates && typeof raw.customDates === "object") {
+    Object.keys(raw.customDates).forEach(k => {
+      const entry = raw.customDates[k];
+      if (entry && /^\d{2}-\d{2}$/.test(entry.start) && /^\d{2}-\d{2}$/.test(entry.end)) {
+        base.customDates[k] = { start: entry.start, end: entry.end };
+      }
+    });
+  }
+  return base;
+}
+
+function resolveThemeForDate(dateObj, configObj) {
+  const cfg = configObj || themeConfig;
+  if (cfg.mode === "off") return "classique";
+  if (cfg.mode === "manual") return cfg.forcedTheme || "classique";
+
+  const year = dateObj.getFullYear();
+  const mmdd = toMonthDay(dateObj);
+  const disabled = new Set(cfg.disabledThemes || []);
+
+  if (cfg.enableHolidays) {
+    const holidays = SEASONAL_THEMES_CATALOG.filter(t => t.group === "fete" && !disabled.has(t.id));
+    for (let i = 0; i < holidays.length; i++) {
+      const win = getThemeWindowForYear(holidays[i], year, cfg);
+      if (isMonthDayInRange(mmdd, win.start, win.end)) {
+        return holidays[i].id;
+      }
+    }
+  }
+
+  if (cfg.enableSeasons) {
+    const seasons = SEASONAL_THEMES_CATALOG.filter(t => t.group === "saison" && !disabled.has(t.id));
+    for (let i = 0; i < seasons.length; i++) {
+      const win = getThemeWindowForYear(seasons[i], year, cfg);
+      if (isMonthDayInRange(mmdd, win.start, win.end)) {
+        return seasons[i].id;
+      }
+    }
+  }
+
+  return "classique";
+}
+
+function buildFishSvg(color, accent, scale = 1) {
+  const w = Math.round(38 * scale);
+  const h = Math.round(22 * scale);
+  return `<svg width="${w}" height="${h}" viewBox="0 0 38 22" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M10 11C10 6 16 2.5 23 2.5C29 2.5 34.5 6.8 36 11C34.5 15.2 29 19.5 23 19.5C16 19.5 10 16 10 11Z" fill="${color}"/><path d="M11 11L2 4.5V17.5L11 11Z" fill="${accent}"/><path d="M19 6.5C21 8.5 21 13.5 19 15.5" stroke="rgba(255,255,255,0.45)" stroke-width="1.8" stroke-linecap="round"/><circle cx="28.5" cy="9" r="2" fill="#FFFFFF"/><circle cx="29.2" cy="9" r="0.9" fill="#1E2D35"/></svg>`;
+}
+
+function buildButterflySvg(c1, c2) {
+  return `<svg width="26" height="22" viewBox="0 0 26 22" fill="none"><ellipse cx="8" cy="8" rx="6.5" ry="5" transform="rotate(-18 8 8)" fill="${c1}"/><ellipse cx="18" cy="8" rx="6.5" ry="5" transform="rotate(18 18 8)" fill="${c1}"/><ellipse cx="9" cy="14.5" rx="4.2" ry="3.4" fill="${c2}"/><ellipse cx="17" cy="14.5" rx="4.2" ry="3.4" fill="${c2}"/><rect x="12" y="6" width="2" height="11" rx="1" fill="#3C4B52"/></svg>`;
+}
+
+function buildBalloonSvg(color) {
+  return `<svg width="28" height="44" viewBox="0 0 28 44" fill="none"><ellipse cx="14" cy="14" rx="11" ry="13" fill="${color}"/><ellipse cx="10.5" cy="10" rx="2.5" ry="4" fill="rgba(255,255,255,0.45)"/><path d="M14 27L11.5 30H16.5L14 27Z" fill="${color}"/><path d="M14 30Q18 36 13 43" stroke="#7A8D96" stroke-width="1.4" fill="none"/></svg>`;
+}
+
+function buildFireworkSvg(c1, c2) {
+  return `<svg width="58" height="58" viewBox="0 0 58 58" fill="none"><g stroke="${c1}" stroke-width="2.2" stroke-linecap="round"><line x1="29" y1="6" x2="29" y2="18"/><line x1="29" y1="40" x2="29" y2="52"/><line x1="6" y1="29" x2="18" y2="29"/><line x1="40" y1="29" x2="52" y2="29"/><line x1="12" y1="12" x2="21" y2="21"/><line x1="37" y1="37" x2="46" y2="46"/><line x1="46" y1="12" x2="37" y2="21"/><line x1="21" y1="37" x2="12" y2="46"/></g><circle cx="29" cy="29" r="4" fill="${c2}"/><circle cx="29" cy="4" r="2" fill="${c2}"/><circle cx="54" cy="29" r="2" fill="${c2}"/><circle cx="29" cy="54" r="2" fill="${c2}"/><circle cx="4" cy="29" r="2" fill="${c2}"/></svg>`;
+}
+
+function buildThemeGarlandHtml(themeId) {
+  if (themeId === "noel") {
+    const bulbs = Array.from({ length: 18 }, () => `<span class="garland-bulb"></span>`).join("");
+    return `<div class="garland-lights-row">${bulbs}</div>`;
+  }
+  if (themeId === "carnaval") {
+    const flags = Array.from({ length: 20 }, () => `<span class="garland-flag"></span>`).join("");
+    return `<div class="garland-flags-row">${flags}</div>`;
+  }
+  if (themeId === "poissondavril" || themeId === "ete") {
+    const stroke = themeId === "ete" ? "rgba(255,245,195,0.88)" : "rgba(186,245,255,0.92)";
+    return `<svg class="garland-ribbon-svg" viewBox="0 0 1200 18" preserveAspectRatio="none"><path d="M0 4 Q 30 16 60 4 T 120 4 T 180 4 T 240 4 T 300 4 T 360 4 T 420 4 T 480 4 T 540 4 T 600 4 T 660 4 T 720 4 T 780 4 T 840 4 T 900 4 T 960 4 T 1020 4 T 1080 4 T 1140 4 T 1200 4" fill="none" stroke="${stroke}" stroke-width="3.2"/></svg>`;
+  }
+  if (themeId === "hiver") {
+    return `<svg class="garland-ribbon-svg" viewBox="0 0 1200 18" preserveAspectRatio="none"><path d="M0 0 L20 12 L40 0 L65 15 L90 0 L115 10 L140 0 L170 16 L200 0 L230 11 L260 0 L290 15 L320 0 L355 12 L390 0 L425 16 L460 0 L495 10 L530 0 L565 15 L600 0 L635 12 L670 0 L705 16 L740 0 L775 11 L810 0 L845 15 L880 0 L915 12 L950 0 L985 16 L1020 0 L1055 11 L1090 0 L1130 15 L1165 0 L1200 12 L1200 0 Z" fill="rgba(225,246,255,0.88)"/></svg>`;
+  }
+  if (themeId === "nouvelan") {
+    const stars = Array.from({ length: 14 }, (_, idx) => `<span style="color:#F5C242; font-size:${idx % 2 ? 10 : 13}px; opacity:0.95;">✦</span>`).join("");
+    return `<div class="garland-flags-row" style="align-items:center;">${stars}</div>`;
+  }
+  if (themeId === "paques") {
+    const dots = ["#F5C242", "#E85A71", "#7CB832", "#00A5C4", "#F28C28"];
+    const eggs = Array.from({ length: 16 }, (_, idx) => `<span style="display:inline-block; width:8px; height:11px; border-radius:50% 50% 45% 45%; background:${dots[idx % dots.length]}; margin-top:2px; box-shadow:0 1px 3px rgba(0,0,0,0.18);"></span>`).join("");
+    return `<div class="garland-flags-row">${eggs}</div>`;
+  }
+  if (themeId === "halloween") {
+    const icons = Array.from({ length: 12 }, (_, idx) => `<span style="font-size:11px; opacity:0.92;">${idx % 2 === 0 ? "🎃" : "✦"}</span>`).join("");
+    return `<div class="garland-flags-row" style="align-items:center;">${icons}</div>`;
+  }
+  if (themeId === "printemps") {
+    const flowers = Array.from({ length: 12 }, (_, idx) => `<span style="font-size:11px;">${idx % 2 === 0 ? "🌸" : "🌼"}</span>`).join("");
+    return `<div class="garland-flags-row" style="align-items:center;">${flowers}</div>`;
+  }
+  if (themeId === "automne") {
+    const leaves = Array.from({ length: 12 }, (_, idx) => `<span style="font-size:11px;">${idx % 2 === 0 ? "🍂" : "🍁"}</span>`).join("");
+    return `<div class="garland-flags-row" style="align-items:center;">${leaves}</div>`;
+  }
+  if (themeId === "rentree") {
+    const items = ["✏️", "⭐", "📐", "⭐", "🖍️", "⭐", "📚", "⭐", "✏️", "⭐"];
+    return `<div class="garland-flags-row" style="align-items:center;">${items.map(i => `<span style="font-size:11px;">${i}</span>`).join("")}</div>`;
+  }
+  return "";
+}
+
+function buildThemeSideSceneHtml(themeId) {
+  if (themeId === "noel") {
+    const treeSvg = `<svg class="anim-sway-gentle" width="96" height="122" viewBox="0 0 96 122" fill="none"><polygon points="48,10 18,52 78,52" fill="#0F7B6C"/><polygon points="48,34 12,80 84,80" fill="#0C665A"/><polygon points="48,58 6,106 90,106" fill="#0A544A"/><rect x="41" y="106" width="14" height="14" rx="2" fill="#7D4E2D"/><circle cx="48" cy="10" r="6" fill="#F5C242"/><circle cx="38" cy="46" r="4" fill="#E85A71"/><circle cx="58" cy="50" r="4" fill="#F5C242"/><circle cx="32" cy="74" r="4.5" fill="#3CD6EC"/><circle cx="62" cy="72" r="4" fill="#E85A71"/><circle cx="46" cy="94" r="4.5" fill="#F5C242"/><circle cx="24" cy="98" r="4" fill="#F28C28"/><circle cx="70" cy="96" r="4" fill="#7CB832"/></svg>`;
+    const ornament = `<svg class="anim-bob-gentle" width="44" height="62" viewBox="0 0 44 62" fill="none"><line x1="22" y1="0" x2="22" y2="18" stroke="#C59B27" stroke-width="2"/><rect x="17" y="16" width="10" height="5" rx="2" fill="#F5C242"/><circle cx="22" cy="39" r="18" fill="#E85A71"/><path d="M7 39Q22 48 37 39" stroke="#F5C242" stroke-width="3" fill="none"/><circle cx="15" cy="31" r="3" fill="rgba(255,255,255,0.45)"/></svg>`;
+    return `<div class="side-prop pos-tl">${ornament}</div><div class="side-prop pos-tr">${ornament}</div><div class="side-prop pos-bl">${treeSvg}</div><div class="side-prop pos-br">${treeSvg}</div>`;
+  }
+  if (themeId === "poissondavril") {
+    const seaweed = `<svg class="anim-sway-gentle" width="84" height="128" viewBox="0 0 84 128" fill="none"><path d="M22 128 Q10 92 24 64 Q36 38 18 12" stroke="#53A96B" stroke-width="8" stroke-linecap="round" fill="none"/><path d="M46 128 Q60 96 44 70 Q32 46 50 22" stroke="#0092B3" stroke-width="7" stroke-linecap="round" fill="none"/><path d="M66 128 Q56 102 68 80 Q76 62 64 42" stroke="#7CB832" stroke-width="6" stroke-linecap="round" fill="none"/><circle cx="28" cy="24" r="4" fill="#8EE3F5"/><circle cx="56" cy="36" r="5" fill="#8EE3F5"/></svg>`;
+    const jellyfish = `<svg class="anim-bob-gentle" width="56" height="72" viewBox="0 0 56 72" fill="none"><path d="M8 30C8 15 17 6 28 6C39 6 48 15 48 30H8Z" fill="rgba(232,90,113,0.45)"/><circle cx="21" cy="21" r="2.2" fill="#fff"/><circle cx="35" cy="21" r="2.2" fill="#fff"/><path d="M16 32 Q13 48 18 64 M28 32 Q31 50 26 68 M40 32 Q43 48 38 64" stroke="rgba(232,90,113,0.5)" stroke-width="2.5" stroke-linecap="round"/></svg>`;
+    return `<div class="side-prop pos-tl">${jellyfish}</div><div class="side-prop pos-tr">${jellyfish}</div><div class="side-prop pos-bl">${seaweed}</div><div class="side-prop pos-br">${seaweed}</div>`;
+  }
+  if (themeId === "halloween") {
+    const pumpkin = `<svg class="anim-bob-gentle" width="86" height="80" viewBox="0 0 86 80" fill="none"><rect x="39" y="6" width="8" height="14" rx="3" fill="#5E9C22"/><ellipse cx="26" cy="48" rx="20" ry="25" fill="#E37718"/><ellipse cx="60" cy="48" rx="20" ry="25" fill="#E37718"/><ellipse cx="43" cy="48" rx="22" ry="27" fill="#F28C28"/><circle cx="33" cy="42" r="4.5" fill="#3D214A"/><circle cx="53" cy="42" r="4.5" fill="#3D214A"/><circle cx="34.5" cy="40.5" r="1.5" fill="#FFF"/><circle cx="54.5" cy="40.5" r="1.5" fill="#FFF"/><path d="M31 55 Q43 66 55 55" stroke="#3D214A" stroke-width="3.2" stroke-linecap="round" fill="none"/></svg>`;
+    const moon = `<svg class="anim-bob-gentle" width="66" height="66" viewBox="0 0 66 66" fill="none"><path d="M40 10C26 12 16 24 18 38C20 50 32 58 45 55C34 52 28 42 30 30C31 21 35 15 40 10Z" fill="#F5C242"/><circle cx="48" cy="20" r="2.5" fill="#F5C242"/><circle cx="54" cy="34" r="2" fill="#F28C28"/></svg>`;
+    return `<div class="side-prop pos-tr">${moon}</div><div class="side-prop pos-bl">${pumpkin}</div><div class="side-prop pos-br">${pumpkin}</div>`;
+  }
+  if (themeId === "nouvelan") {
+    return `<div class="side-prop pos-tl">${buildFireworkSvg("#F5C242", "#E85A71")}</div><div class="side-prop pos-tr">${buildFireworkSvg("#00A5C4", "#F5C242")}</div><div class="side-prop pos-bl">${buildFireworkSvg("#E85A71", "#F5C242")}</div><div class="side-prop pos-br">${buildFireworkSvg("#F5C242", "#008FA3")}</div>`;
+  }
+  if (themeId === "carnaval") {
+    const bunchL = `<div class="anim-bob-gentle" style="display:flex;gap:4px;">${buildBalloonSvg("#E85A71")}${buildBalloonSvg("#F5C242")}</div>`;
+    const bunchR = `<div class="anim-bob-gentle" style="display:flex;gap:4px;">${buildBalloonSvg("#00A5C4")}${buildBalloonSvg("#7CB832")}</div>`;
+    const mask = `<svg width="78" height="40" viewBox="0 0 78 40" fill="none"><path d="M6 16C12 6 28 6 39 14C50 6 66 6 72 16C74 28 60 36 46 30L39 26L32 30C18 36 4 28 6 16Z" fill="#E85A71"/><ellipse cx="24" cy="20" rx="8" ry="5" fill="#FFF"/><ellipse cx="54" cy="20" rx="8" ry="5" fill="#FFF"/><circle cx="39" cy="14" r="3" fill="#F5C242"/></svg>`;
+    return `<div class="side-prop pos-tl">${bunchL}</div><div class="side-prop pos-tr">${bunchR}</div><div class="side-prop pos-bl">${mask}</div><div class="side-prop pos-br">${bunchL}</div>`;
+  }
+  if (themeId === "paques") {
+    const bunny = `<svg class="anim-bob-gentle" width="76" height="96" viewBox="0 0 76 96" fill="none"><ellipse cx="26" cy="24" rx="8" ry="20" transform="rotate(-10 26 24)" fill="#FFF" stroke="#CBE3B4" stroke-width="2"/><ellipse cx="26" cy="25" rx="4" ry="13" transform="rotate(-10 26 25)" fill="#F9C5D1"/><ellipse cx="50" cy="24" rx="8" ry="20" transform="rotate(10 50 24)" fill="#FFF" stroke="#CBE3B4" stroke-width="2"/><ellipse cx="50" cy="25" rx="4" ry="13" transform="rotate(10 50 25)" fill="#F9C5D1"/><circle cx="38" cy="56" r="22" fill="#FFF" stroke="#CBE3B4" stroke-width="2"/><circle cx="30" cy="52" r="2.8" fill="#1E2D35"/><circle cx="46" cy="52" r="2.8" fill="#1E2D35"/><ellipse cx="38" cy="58" rx="3.5" ry="2.5" fill="#E85A71"/><path d="M33 63 Q38 68 43 63" stroke="#5C707A" stroke-width="2" stroke-linecap="round" fill="none"/><ellipse cx="16" cy="82" rx="10" ry="13" fill="#F5C242"/><ellipse cx="60" cy="82" rx="10" ry="13" fill="#7CB832"/></svg>`;
+    const eggs = `<svg width="78" height="60" viewBox="0 0 78 60" fill="none"><ellipse cx="22" cy="36" rx="14" ry="19" fill="#E85A71"/><path d="M9 36H35" stroke="#F5C242" stroke-width="4"/><ellipse cx="54" cy="38" rx="14" ry="18" fill="#00A5C4"/><circle cx="49" cy="34" r="3" fill="#FFF"/><circle cx="59" cy="40" r="3" fill="#F5C242"/></svg>`;
+    return `<div class="side-prop pos-bl">${bunny}</div><div class="side-prop pos-br">${eggs}</div>`;
+  }
+  if (themeId === "rentree") {
+    const pencil = `<svg class="anim-bob-gentle" width="66" height="66" viewBox="0 0 66 66" fill="none"><g transform="rotate(-35 33 33)"><rect x="24" y="10" width="16" height="36" rx="3" fill="#F5C242"/><rect x="24" y="8" width="16" height="8" rx="3" fill="#E85A71"/><polygon points="24,46 40,46 32,60" fill="#F4D3A1"/><polygon points="29,54 35,54 32,60" fill="#1E2D35"/></g></svg>`;
+    const stars = `<svg width="64" height="64" viewBox="0 0 64 64" fill="none"><polygon points="32,6 38,22 56,24 42,36 46,54 32,45 18,54 22,36 8,24 26,22" fill="rgba(0,143,163,0.35)"/></svg>`;
+    return `<div class="side-prop pos-tl">${stars}</div><div class="side-prop pos-bl">${pencil}</div><div class="side-prop pos-br">${pencil}</div>`;
+  }
+  if (themeId === "printemps") {
+    const flowerCluster = `<svg class="anim-sway-gentle" width="84" height="86" viewBox="0 0 84 86" fill="none"><path d="M26 86 Q28 54 22 34" stroke="#7CB832" stroke-width="4" stroke-linecap="round"/><path d="M58 86 Q54 60 60 40" stroke="#5D9C26" stroke-width="4" stroke-linecap="round"/><circle cx="22" cy="24" r="7" fill="#F8A8B8"/><circle cx="14" cy="32" r="7" fill="#F8A8B8"/><circle cx="30" cy="32" r="7" fill="#F8A8B8"/><circle cx="22" cy="38" r="7" fill="#F8A8B8"/><circle cx="22" cy="31" r="5" fill="#F5C242"/><circle cx="60" cy="30" r="6" fill="#FFF" stroke="#F5C242" stroke-width="2"/><circle cx="53" cy="37" r="6" fill="#FFF" stroke="#F5C242" stroke-width="2"/><circle cx="67" cy="37" r="6" fill="#FFF" stroke="#F5C242" stroke-width="2"/><circle cx="60" cy="36" r="5" fill="#F5C242"/></svg>`;
+    return `<div class="side-prop pos-bl">${flowerCluster}</div><div class="side-prop pos-br">${flowerCluster}</div>`;
+  }
+  if (themeId === "ete") {
+    const sun = `<svg class="anim-spin-slow" width="84" height="84" viewBox="0 0 84 84" fill="none"><circle cx="42" cy="42" r="20" fill="#F5C242"/><g stroke="#F28C28" stroke-width="4" stroke-linecap="round"><line x1="42" y1="6" x2="42" y2="16"/><line x1="42" y1="68" x2="42" y2="78"/><line x1="6" y1="42" x2="16" y2="42"/><line x1="68" y1="42" x2="78" y2="42"/><line x1="16" y1="16" x2="23" y2="23"/><line x1="61" y1="61" x2="68" y2="68"/><line x1="68" y1="16" x2="61" y2="23"/><line x1="23" y1="61" x2="16" y2="68"/></g></svg>`;
+    const starfish = `<svg width="68" height="68" viewBox="0 0 68 68" fill="none"><polygon points="34,6 41,24 60,26 45,38 50,58 34,47 18,58 23,38 8,26 27,24" fill="#F28C28"/><circle cx="34" cy="34" r="4" fill="#FFF3CC"/></svg>`;
+    return `<div class="side-prop pos-tr">${sun}</div><div class="side-prop pos-bl">${starfish}</div><div class="side-prop pos-br">${starfish}</div>`;
+  }
+  if (themeId === "automne") {
+    const mushroom = `<svg class="anim-sway-gentle" width="84" height="80" viewBox="0 0 84 80" fill="none"><rect x="34" y="42" width="16" height="32" rx="6" fill="#F5E6D3"/><path d="M12 46C12 24 26 12 42 12C58 12 72 24 72 46H12Z" fill="#D96B16"/><circle cx="30" cy="30" r="4.5" fill="#FFF3E0"/><circle cx="50" cy="26" r="3.5" fill="#FFF3E0"/><circle cx="56" cy="38" r="4" fill="#FFF3E0"/></svg>`;
+    return `<div class="side-prop pos-bl">${mushroom}</div><div class="side-prop pos-br">${mushroom}</div>`;
+  }
+  if (themeId === "hiver") {
+    const snowman = `<svg class="anim-bob-gentle" width="80" height="104" viewBox="0 0 80 104" fill="none"><circle cx="40" cy="76" r="24" fill="#FFFFFF" stroke="#B9DBEC" stroke-width="2"/><circle cx="40" cy="40" r="16" fill="#FFFFFF" stroke="#B9DBEC" stroke-width="2"/><rect x="26" y="18" width="28" height="6" rx="2" fill="#0C5675"/><rect x="31" y="6" width="18" height="13" rx="2" fill="#0C5675"/><rect x="25" y="51" width="30" height="6" rx="3" fill="#E85A71"/><circle cx="34" cy="37" r="2.2" fill="#1E2D35"/><circle cx="46" cy="37" r="2.2" fill="#1E2D35"/><polygon points="40,41 52,44 40,46" fill="#F28C28"/><circle cx="40" cy="68" r="2.5" fill="#0C5675"/><circle cx="40" cy="79" r="2.5" fill="#0C5675"/></svg>`;
+    return `<div class="side-prop pos-bl">${snowman}</div><div class="side-prop pos-br">${snowman}</div>`;
+  }
+  return "";
+}
+
+function buildThemeBottomSceneHtml(themeId) {
+  if (themeId === "noel" || themeId === "hiver") {
+    return `<svg class="bottom-scene-svg" viewBox="0 0 1200 44" preserveAspectRatio="none"><path d="M0 44 L0 26 Q150 4 320 24 T680 18 T1020 26 T1200 16 L1200 44 Z" fill="rgba(216,239,248,0.78)"/><path d="M0 44 L0 34 Q240 16 480 32 T960 28 T1200 32 L1200 44 Z" fill="rgba(255,255,255,0.9)"/></svg>`;
+  }
+  if (themeId === "poissondavril" || themeId === "ete") {
+    const c1 = themeId === "ete" ? "rgba(0,159,181,0.22)" : "rgba(0,165,196,0.26)";
+    const c2 = themeId === "ete" ? "rgba(245,194,66,0.24)" : "rgba(0,143,163,0.18)";
+    return `<svg class="bottom-scene-svg" viewBox="0 0 1200 44" preserveAspectRatio="none"><path d="M0 44 L0 22 Q120 6 240 22 T480 22 T720 22 T960 22 T1200 22 L1200 44 Z" fill="${c1}"/><path d="M0 44 L0 30 Q150 14 300 30 T600 30 T900 30 T1200 30 L1200 44 Z" fill="${c2}"/></svg>`;
+  }
+  if (themeId === "paques" || themeId === "printemps") {
+    return `<svg class="bottom-scene-svg" viewBox="0 0 1200 44" preserveAspectRatio="none"><path d="M0 44 L0 26 Q200 8 420 24 T840 20 T1200 26 L1200 44 Z" fill="rgba(124,184,50,0.22)"/><circle cx="180" cy="30" r="5" fill="#F5C242"/><circle cx="420" cy="32" r="5" fill="#E85A71"/><circle cx="760" cy="28" r="5" fill="#00A5C4"/><circle cx="990" cy="32" r="5" fill="#F28C28"/></svg>`;
+  }
+  if (themeId === "automne" || themeId === "halloween") {
+    return `<svg class="bottom-scene-svg" viewBox="0 0 1200 44" preserveAspectRatio="none"><path d="M0 44 L0 28 Q220 10 460 26 T920 22 T1200 28 L1200 44 Z" fill="rgba(242,140,40,0.22)"/><path d="M0 44 L0 34 Q300 20 620 34 T1200 32 L1200 44 Z" fill="rgba(201,106,27,0.16)"/></svg>`;
+  }
+  if (themeId === "carnaval") {
+    return `<svg class="bottom-scene-svg" viewBox="0 0 1200 44" preserveAspectRatio="none"><path d="M0 44 L0 28 Q150 12 300 28 T600 28 T900 28 T1200 28 L1200 44 Z" fill="rgba(245,194,66,0.24)"/><circle cx="140" cy="32" r="5" fill="#E85A71"/><circle cx="380" cy="28" r="5" fill="#008FA3"/><circle cx="640" cy="33" r="5" fill="#7CB832"/><circle cx="880" cy="28" r="5" fill="#F28C28"/><circle cx="1060" cy="32" r="5" fill="#E85A71"/></svg>`;
+  }
+  if (themeId === "nouvelan") {
+    return `<svg class="bottom-scene-svg" viewBox="0 0 1200 44" preserveAspectRatio="none"><path d="M0 44 L0 30 Q300 12 600 28 T1200 24 L1200 44 Z" fill="rgba(27,94,138,0.18)"/><circle cx="240" cy="28" r="4" fill="#F5C242"/><circle cx="580" cy="30" r="4" fill="#E85A71"/><circle cx="940" cy="26" r="4" fill="#F5C242"/></svg>`;
+  }
+  if (themeId === "rentree") {
+    return `<svg class="bottom-scene-svg" viewBox="0 0 1200 44" preserveAspectRatio="none"><path d="M0 44 L0 30 Q300 18 600 30 T1200 28 L1200 44 Z" fill="rgba(0,143,163,0.16)"/></svg>`;
+  }
+  return "";
+}
+
+function buildThemeHeroDecorHtml(themeId) {
+  const icons = {
+    noel: `<span class="hero-top-art" style="font-size:1.5rem;">🎄✨</span><span class="hero-corner-art" style="font-size:3.2rem;">🎁</span>`,
+    poissondavril: `<span class="hero-corner-art" style="font-size:3rem;">🐠🫧</span>`,
+    halloween: `<span class="hero-top-art" style="font-size:1.45rem;">🌙✨</span><span class="hero-corner-art" style="font-size:3.1rem;">🎃</span>`,
+    nouvelan: `<span class="hero-top-art" style="font-size:1.45rem;">🎆✨</span><span class="hero-corner-art" style="font-size:3rem;">🥂</span>`,
+    carnaval: `<span class="hero-top-art" style="font-size:1.45rem;">🎭🎊</span><span class="hero-corner-art" style="font-size:3rem;">🎈</span>`,
+    paques: `<span class="hero-top-art" style="font-size:1.45rem;">🐰🌷</span><span class="hero-corner-art" style="font-size:3rem;">🥚</span>`,
+    rentree: `<span class="hero-top-art" style="font-size:1.45rem;">🎒✏️</span><span class="hero-corner-art" style="font-size:3rem;">📚</span>`,
+    printemps: `<span class="hero-top-art" style="font-size:1.45rem;">🌸🦋</span><span class="hero-corner-art" style="font-size:3rem;">🌷</span>`,
+    ete: `<span class="hero-top-art" style="font-size:1.5rem;">☀️🌊</span><span class="hero-corner-art" style="font-size:3rem;">🏖️</span>`,
+    automne: `<span class="hero-top-art" style="font-size:1.45rem;">🍁🌰</span><span class="hero-corner-art" style="font-size:3rem;">🍂</span>`,
+    hiver: `<span class="hero-top-art" style="font-size:1.45rem;">❄️☃️</span><span class="hero-corner-art" style="font-size:3rem;">🧣</span>`
+  };
+  return icons[themeId] || "";
+}
+
+function buildThemeBgFxHtml(themeId) {
+  const configs = {
+    noel: [
+      { cls: "fx-sway", txt: "❄", left: "4%", dur: "10s", delay: "0s", size: "17px", op: "0.62", color: "#6EBBC9" },
+      { cls: "fx-fall", txt: "✦", left: "14%", dur: "12s", delay: "1.5s", size: "15px", op: "0.58", color: "#F5C242" },
+      { cls: "fx-sway", txt: "❄", left: "24%", dur: "9.5s", delay: "3.2s", size: "21px", op: "0.52", color: "#66B6C7" },
+      { cls: "fx-fall", txt: "★", left: "36%", dur: "13s", delay: "0.8s", size: "14px", op: "0.52", color: "#E85A71" },
+      { cls: "fx-sway", txt: "❄", left: "49%", dur: "11s", delay: "2.4s", size: "16px", op: "0.58", color: "#6EBBC9" },
+      { cls: "fx-fall", txt: "✦", left: "62%", dur: "10.5s", delay: "4s", size: "15px", op: "0.58", color: "#F5C242" },
+      { cls: "fx-sway", txt: "❄", left: "75%", dur: "12s", delay: "1.1s", size: "20px", op: "0.52", color: "#66B6C7" },
+      { cls: "fx-fall", txt: "★", left: "86%", dur: "11.5s", delay: "2.8s", size: "14px", op: "0.52", color: "#E85A71" },
+      { cls: "fx-sway", txt: "❄", left: "94%", dur: "9.8s", delay: "0.4s", size: "17px", op: "0.6", color: "#6EBBC9" }
+    ],
+    poissondavril: [
+      { cls: "fx-swim", html: buildFishSvg("#00A5C4", "#006580", 1.15), top: "14%", dur: "13s", delay: "0s", op: "0.68" },
+      { cls: "fx-swim-rev", html: buildFishSvg("#F28C28", "#E85A71", 1.0), top: "28%", dur: "16s", delay: "2s", op: "0.62" },
+      { cls: "fx-swim", html: buildFishSvg("#7CB832", "#008FA3", 0.9), top: "44%", dur: "14.5s", delay: "4.5s", op: "0.6" },
+      { cls: "fx-swim-rev", html: buildFishSvg("#E85A71", "#F5C242", 1.1), top: "62%", dur: "17s", delay: "1s", op: "0.6" },
+      { cls: "fx-swim", html: buildFishSvg("#F5C242", "#F28C28", 0.85), top: "78%", dur: "15s", delay: "6s", op: "0.58" },
+      { cls: "fx-rise", txt: "○", left: "9%", dur: "8s", delay: "0.4s", size: "16px", op: "0.55", color: "#00A5C4" },
+      { cls: "fx-rise", txt: "○", left: "24%", dur: "10s", delay: "2.2s", size: "12px", op: "0.5", color: "#008FA3" },
+      { cls: "fx-rise", txt: "○", left: "52%", dur: "9.5s", delay: "3.5s", size: "17px", op: "0.48", color: "#00A5C4" },
+      { cls: "fx-rise", txt: "○", left: "78%", dur: "8.5s", delay: "1.2s", size: "14px", op: "0.52", color: "#008FA3" },
+      { cls: "fx-rise", txt: "○", left: "92%", dur: "10.5s", delay: "2.8s", size: "15px", op: "0.5", color: "#00A5C4" }
+    ],
+    halloween: [
+      { cls: "fx-flutter", txt: "🦇", top: "18%", dur: "13s", delay: "0s", size: "17px", op: "0.52" },
+      { cls: "fx-flutter", txt: "🦇", top: "46%", dur: "16s", delay: "4.5s", size: "15px", op: "0.45" },
+      { cls: "fx-sway", txt: "🎃", left: "8%", dur: "12s", delay: "0.5s", size: "18px", op: "0.52" },
+      { cls: "fx-fall", txt: "🍂", left: "24%", dur: "10.5s", delay: "2s", size: "16px", op: "0.56" },
+      { cls: "fx-twinkle", txt: "✦", left: "14%", top: "24%", dur: "3s", delay: "0.4s", size: "16px", op: "0.62", color: "#F28C28" },
+      { cls: "fx-sway", txt: "🍁", left: "66%", dur: "11.5s", delay: "3s", size: "17px", op: "0.52" },
+      { cls: "fx-twinkle", txt: "★", left: "86%", top: "36%", dur: "3.5s", delay: "1.2s", size: "15px", op: "0.58", color: "#5C356E" },
+      { cls: "fx-sway", txt: "🎃", left: "91%", dur: "13s", delay: "1.5s", size: "17px", op: "0.5" }
+    ],
+    nouvelan: [
+      { cls: "fx-burst", html: buildFireworkSvg("#F5C242", "#E85A71"), left: "6%", top: "20%", dur: "4.2s", delay: "0s", op: "0.68" },
+      { cls: "fx-burst", html: buildFireworkSvg("#00A5C4", "#F5C242"), left: "84%", top: "26%", dur: "4.8s", delay: "1.6s", op: "0.68" },
+      { cls: "fx-burst", html: buildFireworkSvg("#E85A71", "#F5C242"), left: "8%", top: "62%", dur: "5s", delay: "2.8s", op: "0.6" },
+      { cls: "fx-fall", txt: "●", left: "18%", dur: "9.5s", delay: "0.5s", size: "10px", op: "0.6", color: "#F5C242" },
+      { cls: "fx-twinkle", txt: "✦", left: "34%", top: "22%", dur: "2.8s", delay: "0.7s", size: "16px", op: "0.68", color: "#F5C242" },
+      { cls: "fx-fall", txt: "◆", left: "58%", dur: "11s", delay: "2s", size: "11px", op: "0.55", color: "#00A5C4" },
+      { cls: "fx-twinkle", txt: "★", left: "74%", top: "54%", dur: "3.2s", delay: "1.2s", size: "15px", op: "0.62", color: "#E85A71" },
+      { cls: "fx-fall", txt: "●", left: "91%", dur: "10s", delay: "0.2s", size: "10px", op: "0.58", color: "#F5C242" }
+    ],
+    carnaval: [
+      { cls: "fx-balloon", html: buildBalloonSvg("#E85A71"), left: "5%", dur: "14s", delay: "0s", op: "0.7" },
+      { cls: "fx-balloon", html: buildBalloonSvg("#F5C242"), left: "89%", dur: "15.5s", delay: "3s", op: "0.7" },
+      { cls: "fx-balloon", html: buildBalloonSvg("#00A5C4"), left: "11%", dur: "16.5s", delay: "7s", op: "0.65" },
+      { cls: "fx-balloon", html: buildBalloonSvg("#7CB832"), left: "84%", dur: "13.5s", delay: "5s", op: "0.65" },
+      { cls: "fx-sway", txt: "●", left: "18%", dur: "8.5s", delay: "0.4s", size: "12px", op: "0.65", color: "#E85A71" },
+      { cls: "fx-fall", txt: "◆", left: "34%", dur: "10s", delay: "1.6s", size: "12px", op: "0.62", color: "#F5C242" },
+      { cls: "fx-sway", txt: "▲", left: "54%", dur: "9s", delay: "2.8s", size: "11px", op: "0.62", color: "#7CB832" },
+      { cls: "fx-fall", txt: "●", left: "72%", dur: "10.5s", delay: "0.9s", size: "12px", op: "0.65", color: "#008FA3" },
+      { cls: "fx-sway", txt: "★", left: "93%", dur: "9.5s", delay: "2s", size: "13px", op: "0.62", color: "#F28C28" }
+    ],
+    paques: [
+      { cls: "fx-flutter", html: buildButterflySvg("#F5C242", "#F28C28"), top: "20%", dur: "14s", delay: "0s", op: "0.72" },
+      { cls: "fx-flutter", html: buildButterflySvg("#E85A71", "#F8A8B8"), top: "54%", dur: "16.5s", delay: "4s", op: "0.68" },
+      { cls: "fx-sway", txt: "🥚", left: "8%", dur: "12s", delay: "0.5s", size: "17px", op: "0.55" },
+      { cls: "fx-sway", txt: "🌼", left: "26%", dur: "11s", delay: "2.2s", size: "16px", op: "0.56" },
+      { cls: "fx-fall", txt: "🌸", left: "48%", dur: "13s", delay: "1s", size: "15px", op: "0.52" },
+      { cls: "fx-sway", txt: "🥚", left: "74%", dur: "12.5s", delay: "3.2s", size: "17px", op: "0.54" },
+      { cls: "fx-sway", txt: "🌷", left: "90%", dur: "11.5s", delay: "1.6s", size: "16px", op: "0.56" }
+    ],
+    rentree: [
+      { cls: "fx-flutter", txt: "✈️", top: "22%", dur: "14s", delay: "0s", size: "17px", op: "0.55" },
+      { cls: "fx-twinkle", txt: "★", left: "8%", top: "24%", dur: "3.2s", delay: "0s", size: "16px", op: "0.58", color: "#F5C242" },
+      { cls: "fx-sway", txt: "✏️", left: "18%", dur: "13s", delay: "1s", size: "16px", op: "0.5" },
+      { cls: "fx-twinkle", txt: "✦", left: "86%", top: "30%", dur: "3.5s", delay: "1.2s", size: "16px", op: "0.56", color: "#008FA3" },
+      { cls: "fx-sway", txt: "⭐", left: "76%", dur: "12s", delay: "2.6s", size: "15px", op: "0.52" },
+      { cls: "fx-sway", txt: "🖍️", left: "92%", dur: "14s", delay: "0.6s", size: "15px", op: "0.48" }
+    ],
+    printemps: [
+      { cls: "fx-flutter", html: buildButterflySvg("#E85A71", "#F5C242"), top: "22%", dur: "14s", delay: "0s", op: "0.7" },
+      { cls: "fx-flutter", html: buildButterflySvg("#7CB832", "#00A5C4"), top: "56%", dur: "17s", delay: "5s", op: "0.65" },
+      { cls: "fx-sway", txt: "🌸", left: "7%", dur: "11s", delay: "0s", size: "16px", op: "0.58" },
+      { cls: "fx-sway", txt: "🌼", left: "24%", dur: "13s", delay: "2.2s", size: "15px", op: "0.55" },
+      { cls: "fx-sway", txt: "🌸", left: "48%", dur: "12s", delay: "1s", size: "16px", op: "0.56" },
+      { cls: "fx-sway", txt: "🌿", left: "74%", dur: "14s", delay: "3.2s", size: "15px", op: "0.5" },
+      { cls: "fx-sway", txt: "🌸", left: "91%", dur: "11.5s", delay: "1.8s", size: "16px", op: "0.56" }
+    ],
+    ete: [
+      { cls: "fx-twinkle", txt: "☀", left: "8%", top: "18%", dur: "3.6s", delay: "0s", size: "20px", op: "0.55", color: "#F5C242" },
+      { cls: "fx-rise", txt: "✦", left: "20%", dur: "10.5s", delay: "1s", size: "14px", op: "0.52", color: "#00A5C4" },
+      { cls: "fx-swim", html: buildFishSvg("#00A5C4", "#F5C242", 0.85), top: "74%", dur: "18s", delay: "2s", op: "0.45" },
+      { cls: "fx-twinkle", txt: "✦", left: "78%", top: "30%", dur: "3.2s", delay: "0.8s", size: "16px", op: "0.56", color: "#F28C28" },
+      { cls: "fx-rise", txt: "○", left: "88%", dur: "9.5s", delay: "2.4s", size: "15px", op: "0.48", color: "#008FA3" },
+      { cls: "fx-twinkle", txt: "★", left: "14%", top: "62%", dur: "3.8s", delay: "1.6s", size: "14px", op: "0.5", color: "#F5C242" }
+    ],
+    automne: [
+      { cls: "fx-sway", txt: "🍂", left: "6%", dur: "11s", delay: "0s", size: "18px", op: "0.6" },
+      { cls: "fx-sway", txt: "🍁", left: "20%", dur: "13s", delay: "1.8s", size: "18px", op: "0.58" },
+      { cls: "fx-sway", txt: "🍂", left: "38%", dur: "12s", delay: "3.4s", size: "16px", op: "0.55" },
+      { cls: "fx-sway", txt: "🍁", left: "56%", dur: "13.5s", delay: "0.8s", size: "17px", op: "0.56" },
+      { cls: "fx-sway", txt: "🍂", left: "74%", dur: "11.5s", delay: "2.4s", size: "18px", op: "0.58" },
+      { cls: "fx-sway", txt: "🍁", left: "90%", dur: "12.5s", delay: "1.2s", size: "17px", op: "0.58" }
+    ],
+    hiver: [
+      { cls: "fx-sway", txt: "❄", left: "6%", dur: "10.5s", delay: "0s", size: "17px", op: "0.6", color: "#6EBBC9" },
+      { cls: "fx-fall", txt: "❅", left: "20%", dur: "13s", delay: "1.8s", size: "15px", op: "0.54", color: "#8ECDE0" },
+      { cls: "fx-sway", txt: "❄", left: "38%", dur: "11.5s", delay: "3.2s", size: "20px", op: "0.52", color: "#6EBBC9" },
+      { cls: "fx-fall", txt: "❅", left: "58%", dur: "14s", delay: "0.8s", size: "15px", op: "0.54", color: "#8ECDE0" },
+      { cls: "fx-sway", txt: "❄", left: "76%", dur: "11s", delay: "2.2s", size: "18px", op: "0.58", color: "#6EBBC9" },
+      { cls: "fx-fall", txt: "❄", left: "92%", dur: "12.5s", delay: "1.2s", size: "16px", op: "0.56", color: "#7CC2D9" }
+    ]
+  };
+
+  const list = configs[themeId] || [];
+  return list.map(item => {
+    const styles = [
+      item.left ? `left:${item.left}` : "",
+      item.top ? `--top:${item.top}` : "",
+      `--dur:${item.dur || "12s"}`,
+      `--delay:${item.delay || "0s"}`,
+      `--op:${item.op || "0.5"}`,
+      item.size ? `font-size:${item.size}` : "",
+      item.color ? `color:${item.color}` : ""
+    ].filter(Boolean).join(";");
+    return `<span class="fx-item ${item.cls}" style="${styles}">${item.html || item.txt}</span>`;
+  }).join("");
+}
+
+function applyCurrentTheme() {
+  const now = new Date();
+  const isPreview = Boolean(adminSession && previewThemeId);
+  const activeId = isPreview ? previewThemeId : resolveThemeForDate(now, themeConfig);
+  const meta = SEASONAL_THEMES_CATALOG.find(t => t.id === activeId) || SEASONAL_THEMES_CATALOG[SEASONAL_THEMES_CATALOG.length - 1];
+  const fxLevel = themeConfig.fxLevel || "complet";
+
+  document.body.dataset.theme = meta.id;
+  document.body.dataset.fx = fxLevel;
+
+  const metaThemeColor = document.querySelector('meta[name="theme-color"]');
+  if (metaThemeColor && meta.themeColor) {
+    metaThemeColor.setAttribute("content", meta.themeColor);
+  }
+
+  const garlandEl = document.getElementById("theme-header-garland");
+  if (garlandEl) {
+    garlandEl.innerHTML = fxLevel === "couleurs" ? "" : buildThemeGarlandHtml(meta.id);
+  }
+
+  const sideSceneEl = document.getElementById("theme-side-scene");
+  if (sideSceneEl) {
+    sideSceneEl.innerHTML = fxLevel === "couleurs" ? "" : buildThemeSideSceneHtml(meta.id);
+  }
+
+  const bottomSceneEl = document.getElementById("theme-bottom-scene");
+  if (bottomSceneEl) {
+    bottomSceneEl.innerHTML = fxLevel === "couleurs" ? "" : buildThemeBottomSceneHtml(meta.id);
+  }
+
+  const heroDecorEl = document.getElementById("theme-hero-decor");
+  if (heroDecorEl) {
+    heroDecorEl.innerHTML = fxLevel === "couleurs" ? "" : buildThemeHeroDecorHtml(meta.id);
+  }
+
+  const bgFxEl = document.getElementById("theme-bg-fx");
+  if (bgFxEl) {
+    bgFxEl.innerHTML = fxLevel === "complet" ? buildThemeBgFxHtml(meta.id) : "";
+  }
+
+  const pillEl = document.getElementById("theme-hero-pill");
+  if (pillEl) {
+    const greeting = typeof meta.greeting === "function" ? meta.greeting(now) : "";
+    if (greeting && meta.id !== "classique") {
+      pillEl.textContent = greeting;
+      pillEl.classList.remove("hidden");
+    } else {
+      pillEl.textContent = "";
+      pillEl.classList.add("hidden");
+    }
+  }
+
+  const fishEl = document.getElementById("theme-april-fish");
+  if (fishEl) {
+    fishEl.classList.toggle("hidden", !(meta.id === "poissondavril" && fxLevel !== "couleurs"));
+  }
+
+  const previewBar = document.getElementById("admin-theme-preview-bar");
+  if (previewBar) {
+    if (isPreview) {
+      previewBar.innerHTML = `
+        <span>👁️ Aperçu RPE actif : ${escapeHtml(meta.emoji + " " + meta.name)}</span>
+        <button type="button" onclick="stopThemePreview()">Quitter l'aperçu</button>
+      `;
+      previewBar.classList.remove("hidden");
+    } else {
+      previewBar.innerHTML = "";
+      previewBar.classList.add("hidden");
+    }
+  }
+}
+
+function triggerAprilFishJoke() {
+  const fishEl = document.getElementById("theme-april-fish");
+  if (fishEl) {
+    fishEl.classList.remove("wiggle");
+    void fishEl.offsetWidth;
+    fishEl.classList.add("wiggle");
+  }
+  const existing = document.getElementById("april-fish-toast");
+  if (existing) existing.remove();
+  const msg = APRIL_FISH_JOKES[aprilFishClickCount % APRIL_FISH_JOKES.length];
+  aprilFishClickCount++;
+  const toast = document.createElement("div");
+  toast.id = "april-fish-toast";
+  toast.className = "april-fish-toast";
+  toast.textContent = msg;
+  document.body.appendChild(toast);
+  setTimeout(() => {
+    if (toast.parentNode) toast.remove();
+  }, 3600);
+}
+
+function initSeasonalThemes() {
+  try {
+    const cached = localStorage.getItem(THEME_STORAGE_KEY);
+    if (cached) {
+      themeConfig = sanitizeThemeConfig(JSON.parse(cached));
+    }
+  } catch (e) {
+    themeConfig = JSON.parse(JSON.stringify(DEFAULT_THEME_CONFIG));
+  }
+  applyCurrentTheme();
+}
+
+function applyRemoteThemeConfig(rawStr) {
+  if (!rawStr) return;
+  try {
+    const parsed = typeof rawStr === "string" ? JSON.parse(rawStr) : rawStr;
+    themeConfig = sanitizeThemeConfig(parsed);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(themeConfig));
+    } catch (storageErr) {
+      // Ignore storage quota errors
+    }
+    applyCurrentTheme();
+  } catch (e) {
+    console.warn("Configuration thème distante ignorée (JSON invalide).");
+  }
+}
+
+// ---- Interface d'administration RPE : onglet 🎨 Thèmes ----
+function previewAdminTheme(themeId) {
+  if (!adminSession) return;
+  previewThemeId = themeId;
+  applyCurrentTheme();
+  if (currentAdminTab === "themes") {
+    const box = document.getElementById("admin-tab-content");
+    if (box) renderAdminThemesTab(box);
+  }
+}
+
+function stopThemePreview() {
+  previewThemeId = null;
+  applyCurrentTheme();
+  if (adminSession && currentAdminTab === "themes") {
+    const box = document.getElementById("admin-tab-content");
+    if (box) renderAdminThemesTab(box);
+  }
+}
+
+function updateThemeConfigField(field, value) {
+  if (!adminSession) return;
+  themeConfig[field] = value;
+  applyCurrentTheme();
+  const box = document.getElementById("admin-tab-content");
+  if (box && currentAdminTab === "themes") renderAdminThemesTab(box);
+}
+
+function toggleThemeEnabled(themeId, isEnabled) {
+  if (!adminSession) return;
+  const set = new Set(themeConfig.disabledThemes || []);
+  if (isEnabled) set.delete(themeId);
+  else set.add(themeId);
+  themeConfig.disabledThemes = Array.from(set);
+  applyCurrentTheme();
+  const box = document.getElementById("admin-tab-content");
+  if (box && currentAdminTab === "themes") renderAdminThemesTab(box);
+}
+
+function updateThemeCustomDate(themeId, bound, mmdd) {
+  if (!adminSession) return;
+  const clean = String(mmdd || "").trim();
+  if (!/^\d{2}-\d{2}$/.test(clean)) return;
+  const meta = SEASONAL_THEMES_CATALOG.find(t => t.id === themeId);
+  if (!meta) return;
+  const curWin = getThemeWindowForYear(meta, new Date().getFullYear(), themeConfig);
+  themeConfig.customDates = themeConfig.customDates || {};
+  themeConfig.customDates[themeId] = {
+    start: bound === "start" ? clean : curWin.start,
+    end: bound === "end" ? clean : curWin.end
+  };
+  applyCurrentTheme();
+}
+
+function resetThemeCustomDates() {
+  if (!adminSession) return;
+  themeConfig.customDates = {};
+  themeConfig.disabledThemes = [];
+  themeConfig.mode = "auto";
+  themeConfig.enableHolidays = true;
+  themeConfig.enableSeasons = true;
+  themeConfig.fxLevel = "complet";
+  previewThemeId = null;
+  applyCurrentTheme();
+  const box = document.getElementById("admin-tab-content");
+  if (box) renderAdminThemesTab(box);
+}
+
+async function saveThemeConfigToServer() {
+  if (!adminSession) return;
+  const btn = document.getElementById("btn-save-theme-config");
+  const fb = document.getElementById("theme-save-feedback");
+  if (btn && btn.disabled) return;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "⏳ Enregistrement...";
+  }
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(themeConfig));
+  } catch (e) {}
+
+  try {
+    if (!API_URL) {
+      if (fb) fb.textContent = "✅ Réglages enregistrés en local (mode démo).";
+      return;
+    }
+    const res = await fetch(API_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "saveThemeConfig",
+        identifiant: adminSession.identifiant,
+        motDePasse: adminSession.motDePasse,
+        config: themeConfig
+      })
+    });
+    const json = await res.json();
+    if (json.status === "success") {
+      if (json.adminData) adminDashboardData = json.adminData;
+      if (json.publicData) applyPublicPayload(json.publicData);
+      if (fb) fb.textContent = "✅ Thèmes enregistrés et publiés pour toutes les familles !";
+    } else {
+      if (fb) fb.textContent = "⚠️ Enregistré en local. Pensez à redéployer Code.gs sur Apps Script pour publier à toutes les familles (" + (json.message || "") + ").";
+    }
+  } catch (err) {
+    if (fb) fb.textContent = "⚠️ Erreur réseau : réglages conservés en local.";
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "💾 Enregistrer pour toutes les familles";
+    }
+  }
+}
+
+function renderAdminThemesTab(box) {
+  if (!adminSession) return;
+  const now = new Date();
+  const year = now.getFullYear();
+  const autoId = resolveThemeForDate(now, themeConfig);
+  const autoMeta = SEASONAL_THEMES_CATALOG.find(t => t.id === autoId) || SEASONAL_THEMES_CATALOG[SEASONAL_THEMES_CATALOG.length - 1];
+  const disabledSet = new Set(themeConfig.disabledThemes || []);
+
+  const renderThemeCard = (t) => {
+    const win = getThemeWindowForYear(t, year, themeConfig);
+    const isEnabled = !disabledSet.has(t.id);
+    const isActiveNow = autoId === t.id;
+    const isPreviewed = previewThemeId === t.id;
+    const dateBadge = win.start && win.end
+      ? `${formatMonthDayFr(win.start)} → ${formatMonthDayFr(win.end)}${t.dynamic && !win.isCustom ? " (auto " + year + ")" : ""}`
+      : t.periodLabel;
+
+    return `
+      <div class="theme-admin-card ${isActiveNow ? "is-active-now" : ""} ${!isEnabled && t.group !== "neutre" ? "is-disabled" : ""}">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+          <strong style="font-size:0.92rem; color:var(--text);">${t.emoji} ${escapeHtml(t.name)}</strong>
+          <div class="theme-swatch-row">
+            ${t.swatches.map(c => `<span class="theme-swatch-dot" style="background:${c};"></span>`).join("")}
+          </div>
+        </div>
+        <div style="font-size:0.78rem; color:var(--text-muted);">
+          📅 ${escapeHtml(dateBadge)} ${isActiveNow ? '<span class="badge badge-both" style="margin-left:4px;">Actif</span>' : ""}
+        </div>
+        ${t.group !== "neutre" ? `
+          <div class="theme-date-row">
+            <label>Début (MM-JJ)
+              <input type="text" value="${escapeAttr(win.start)}" placeholder="MM-JJ" pattern="\\d{2}-\\d{2}" onchange="updateThemeCustomDate('${t.id}', 'start', this.value)">
+            </label>
+            <label>Fin (MM-JJ)
+              <input type="text" value="${escapeAttr(win.end)}" placeholder="MM-JJ" pattern="\\d{2}-\\d{2}" onchange="updateThemeCustomDate('${t.id}', 'end', this.value)">
+            </label>
+          </div>
+        ` : ""}
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:2px;">
+          ${t.group !== "neutre" ? `
+            <label style="font-size:0.8rem; display:flex; align-items:center; gap:5px; cursor:pointer;">
+              <input type="checkbox" ${isEnabled ? "checked" : ""} onchange="toggleThemeEnabled('${t.id}', this.checked)"> Activé
+            </label>
+          ` : `<span style="font-size:0.78rem; color:var(--text-muted);">Thème par défaut</span>`}
+          <button type="button" class="btn-edit" onclick="previewAdminTheme('${t.id}')">
+            ${isPreviewed ? "✅ En aperçu" : "👁️ Aperçu"}
+          </button>
+        </div>
+      </div>
+    `;
+  };
+
+  const holidays = SEASONAL_THEMES_CATALOG.filter(t => t.group === "fete");
+  const seasons = SEASONAL_THEMES_CATALOG.filter(t => t.group === "saison");
+  const neutral = SEASONAL_THEMES_CATALOG.filter(t => t.group === "neutre");
+
+  box.innerHTML = `
+    <div class="card" style="border:2px solid var(--primary);">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        <h3 style="color:var(--primary-dark); margin:0;">🎨 Thèmes saisonniers & festifs</h3>
+        <span class="badge badge-both">Actif aujourd'hui : ${autoMeta.emoji} ${escapeHtml(autoMeta.name)}</span>
+      </div>
+      <p style="font-size:0.84rem; color:var(--text-muted); margin-bottom:12px;">
+        Les 7 fêtes et les 4 saisons s'activent automatiquement selon les dates officielles (Pâques et Mardi Gras sont calculés chaque année). Les fêtes sont prioritaires sur les saisons.
+      </p>
+
+      <div class="form-row-2">
+        <div class="form-group">
+          <label>Mode d'activation</label>
+          <select class="form-control" onchange="updateThemeConfigField('mode', this.value)">
+            <option value="auto" ${themeConfig.mode === "auto" ? "selected" : ""}>✨ Automatique (dates officielles)</option>
+            <option value="manual" ${themeConfig.mode === "manual" ? "selected" : ""}>📌 Forcer un thème précis</option>
+            <option value="off" ${themeConfig.mode === "off" ? "selected" : ""}>🔵 Désactivé (Classique AIPE)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Intensité des décorations</label>
+          <select class="form-control" onchange="updateThemeConfigField('fxLevel', this.value)">
+            <option value="complet" ${themeConfig.fxLevel === "complet" ? "selected" : ""}>✨ Complet (couleurs + guirlandes + animations)</option>
+            <option value="discret" ${themeConfig.fxLevel === "discret" ? "selected" : ""}>🎀 Discret (couleurs + guirlandes fixes)</option>
+            <option value="couleurs" ${themeConfig.fxLevel === "couleurs" ? "selected" : ""}>🎨 Couleurs seules</option>
+          </select>
+        </div>
+      </div>
+
+      ${themeConfig.mode === "manual" ? `
+        <div class="form-group">
+          <label>Thème forcé pour toutes les familles</label>
+          <select class="form-control" onchange="updateThemeConfigField('forcedTheme', this.value)">
+            ${SEASONAL_THEMES_CATALOG.map(t => `<option value="${t.id}" ${themeConfig.forcedTheme === t.id ? "selected" : ""}>${t.emoji} ${escapeHtml(t.name)}</option>`).join("")}
+          </select>
+        </div>
+      ` : ""}
+
+      <div style="display:flex; flex-wrap:wrap; gap:14px; margin:8px 0 12px; font-size:0.85rem;">
+        <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+          <input type="checkbox" ${themeConfig.enableHolidays ? "checked" : ""} onchange="updateThemeConfigField('enableHolidays', this.checked)">
+          Activer les 7 fêtes
+        </label>
+        <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+          <input type="checkbox" ${themeConfig.enableSeasons ? "checked" : ""} onchange="updateThemeConfigField('enableSeasons', this.checked)">
+          Activer les 4 saisons
+        </label>
+      </div>
+
+      <div class="admin-actions">
+        <button type="button" id="btn-save-theme-config" class="btn-primary" onclick="saveThemeConfigToServer()">💾 Enregistrer pour toutes les familles</button>
+        ${previewThemeId ? `<button type="button" class="btn-edit" onclick="stopThemePreview()">❌ Quitter l'aperçu</button>` : ""}
+        <button type="button" class="chip" onclick="resetThemeCustomDates()">↺ Réinitialiser par défaut</button>
+      </div>
+      <p id="theme-save-feedback" style="margin-top:8px; font-size:0.83rem; font-weight:700; color:var(--primary-dark);"></p>
+    </div>
+
+    <h4 class="section-title" style="margin-top:14px;">🎉 Les 7 thèmes Fêtes (prioritaires)</h4>
+    <div class="theme-admin-grid">${holidays.map(renderThemeCard).join("")}</div>
+
+    <h4 class="section-title" style="margin-top:16px;">🌍 Les 4 saisons officielles & Classique</h4>
+    <div class="theme-admin-grid">${seasons.concat(neutral).map(renderThemeCard).join("")}</div>
+  `;
 }
