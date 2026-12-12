@@ -1,5 +1,6 @@
-# Dossier back-end et base de données (conservés strictement en local)
+# Dossier back-end, flyers locaux et base de données (conservés strictement en local)
 backend/
+flyers/
 *.xlsx
 *.xls
 

@@ -193,6 +193,11 @@ function hideSyncPill() {
   if (pill) pill.classList.add("hidden");
 }
 
+function openImageLightboxFromEl(el) {
+  if (!el) return;
+  openImageLightbox(el.dataset.url || "", el.dataset.caption || "");
+}
+
 function openImageLightbox(rawUrl, caption = "") {
   const url = safeUrl(rawUrl, true);
   if (!url) return;
@@ -288,7 +293,16 @@ async function restoreAdminSessionIfAny() {
 // ================= INITIALISATION =================
 document.addEventListener("DOMContentLoaded", () => {
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("./sw.js").catch(() => {});
+    let swRefreshed = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!swRefreshed) {
+        swRefreshed = true;
+        window.location.reload();
+      }
+    });
+    navigator.serviceWorker.register("./sw.js").then(reg => {
+      if (reg && reg.update) reg.update().catch(() => {});
+    }).catch(() => {});
   }
   initPasteZones();
   hydratePublicDataFromCache();
@@ -504,6 +518,9 @@ function updateAdminVisibility() {
 
   const addPrevBtn = document.getElementById("btn-prev-quick-add");
   if (addPrevBtn) addPrevBtn.classList.toggle("hidden", !isAdm);
+
+  const addFaqBtn = document.getElementById("btn-faq-quick-add");
+  if (addFaqBtn) addFaqBtn.classList.toggle("hidden", !isAdm);
 }
 
 // ================= 1. RENDU ACCUEIL =================
@@ -1027,9 +1044,9 @@ function renderMenuSemaine() {
     container.innerHTML = `
       <div class="menu-sheet-card">
         ${menu.titre ? `<div class="menu-week-banner">📅 ${escapeHtml(menu.titre)}</div>` : ""}
-        <button type="button" onclick="openImageLightbox('${escapeAttr(menuUrl)}', '${escapeAttr(caption)}')" style="background:none; border:none; padding:0; width:100%; cursor:zoom-in;" title="Agrandir le menu dans l'application">
-          <img src="${escapeAttr(menuUrl)}" alt="Menu de la cantine scolaire" class="menu-poster-img" loading="lazy">
-        </button>
+        <div role="button" tabindex="0" data-url="${escapeAttr(menuUrl)}" data-caption="${escapeAttr(caption)}" onclick="openImageLightboxFromEl(this)" onkeydown="if(event.key==='Enter'||event.key===' ') openImageLightboxFromEl(this)" style="cursor:zoom-in; -webkit-touch-callout:none; user-select:none;" title="Agrandir le menu dans l'application">
+          <img src="${escapeAttr(menuUrl)}" alt="Menu de la cantine scolaire" class="menu-poster-img" loading="lazy" draggable="false">
+        </div>
         <p style="font-size:0.78rem; color:var(--primary-dark); font-weight:700; margin-top:8px;">
           🔍 Touchez l'image pour l'agrandir en plein écran
         </p>
@@ -2211,9 +2228,9 @@ function renderPreventionFilterBar() {
   }
   if (bar) {
     bar.innerHTML = `
-      <button type="button" class="chip ${currentPrevTheme === "Tous" ? "active" : ""}" onclick="setPreventionTheme('Tous', this)">Tous thèmes</button>
+      <button type="button" class="chip ${currentPrevTheme === "Tous" ? "active" : ""}" data-theme="Tous" onclick="setPreventionTheme(this.dataset.theme, this)">Tous thèmes</button>
       ${themes.map(th => `
-        <button type="button" class="chip ${currentPrevTheme === th ? "active" : ""}" onclick="setPreventionTheme('${escapeAttr(th)}', this)">${escapeHtml(th)}</button>
+        <button type="button" class="chip ${currentPrevTheme === th ? "active" : ""}" data-theme="${escapeAttr(th)}" onclick="setPreventionTheme(this.dataset.theme, this)">${escapeHtml(th)}</button>
       `).join("")}
     `;
   }
@@ -2515,8 +2532,8 @@ function renderPreventionDetailPage() {
       <p style="font-size:0.8rem; color:var(--text-muted);">Touchez une image pour l'agrandir en plein écran.</p>
       <div class="prev-gallery-grid">
         ${images.map((url, idx) => `
-          <div class="prev-gallery-item" onclick="openImageLightbox('${escapeAttr(url)}', '${escapeAttr(p.Titre_Fiche + " — Image " + (idx + 1))}')">
-            <img src="${escapeAttr(url)}" alt="Illustration ${idx + 1} — ${escapeAttr(p.Titre_Fiche)}" loading="lazy">
+          <div class="prev-gallery-item" data-url="${escapeAttr(url)}" data-caption="${escapeAttr(p.Titre_Fiche + " — Image " + (idx + 1))}" onclick="openImageLightboxFromEl(this)">
+            <img src="${escapeAttr(url)}" alt="Illustration ${idx + 1} — ${escapeAttr(p.Titre_Fiche)}" loading="lazy" draggable="false">
             <div class="prev-gallery-hint">🔍 Agrandir</div>
           </div>
         `).join("")}
@@ -2830,6 +2847,12 @@ function renderEchanges() {
         </div>
         <p style="font-size:0.9rem; white-space:pre-line;">${escapeHtml(f.Reponse)}</p>
         ${linkUrl ? `<p style="margin-top:8px;"><a href="${escapeAttr(linkUrl)}" target="_blank" rel="noopener noreferrer" class="link-btn">🔗 Lien utile →</a></p>` : ""}
+        ${adminSession ? `
+          <div class="admin-actions" style="margin-top:10px; padding-top:8px; border-top:1px solid var(--border);">
+            <button type="button" class="btn-edit" onclick="openFaqQuickForm('${escapeAttr(f.ID)}')">✏️ Modifier</button>
+            <button type="button" class="btn-del" onclick="deleteFaqFromPage('${escapeAttr(f.ID)}')">🗑️ Supprimer</button>
+          </div>
+        ` : ""}
       </div>
     `;
     }).join("") : `<div class="card"><p>Aucune question publiée dans la FAQ pour le moment.</p></div>`;
@@ -2854,6 +2877,117 @@ function renderEchanges() {
       </div>
     `;
     }).join("");
+  }
+}
+
+function openFaqQuickForm(id) {
+  if (!adminSession) return;
+  const box = document.getElementById("faq-quick-box");
+  if (!box) return;
+  const pool = (adminDashboardData && adminDashboardData.faq) ? adminDashboardData.faq : (appData.faq || []);
+  const f = id ? pool.find(item => String(item.ID).trim() === String(id).trim()) : null;
+  document.getElementById("faq-quick-title").textContent = f ? "✏️ Modifier la question FAQ" : "➕ Ajouter une question FAQ";
+  document.getElementById("faq-quick-id").value = f ? f.ID : "";
+  document.getElementById("faq-quick-cat").value = f ? (f.Categorie || "Vie scolaire") : "Vie scolaire";
+  document.getElementById("faq-quick-question").value = f ? (f.Question || "") : "";
+  document.getElementById("faq-quick-reponse").value = f ? (f.Reponse || "") : "";
+  document.getElementById("faq-quick-lien").value = f ? (f.Ressource_Lien || "") : "";
+  box.classList.remove("hidden");
+  box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function closeFaqQuickForm() {
+  const box = document.getElementById("faq-quick-box");
+  if (box) box.classList.add("hidden");
+}
+
+async function submitFaqQuickForm(e) {
+  e.preventDefault();
+  if (!adminSession) return;
+  const id = document.getElementById("faq-quick-id").value;
+  const item = {
+    Categorie: document.getElementById("faq-quick-cat").value.trim() || "Vie scolaire",
+    Question: document.getElementById("faq-quick-question").value.trim(),
+    Reponse: document.getElementById("faq-quick-reponse").value.trim(),
+    Ressource_Lien: document.getElementById("faq-quick-lien").value.trim()
+  };
+
+  const prevSnapshot = JSON.parse(JSON.stringify(appData.faq || []));
+  if (id) {
+    appData.faq = (appData.faq || []).map(f => String(f.ID) === String(id) ? { ...f, ...item } : f);
+  } else {
+    appData.faq = [...(appData.faq || []), { ID: "TEMP-" + Date.now(), ...item, Statut: "Actif", Auteur_RPE: adminSession.nomAffiche }];
+  }
+  closeFaqQuickForm();
+  renderEchanges();
+
+  if (!API_URL) return;
+  showSyncPill("⏳ Enregistrement de la FAQ...");
+  try {
+    const res = await fetch(API_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: id ? "editItem" : "addItem",
+        identifiant: adminSession.identifiant,
+        motDePasse: adminSession.motDePasse,
+        table: "FAQ",
+        id,
+        item
+      })
+    });
+    const json = await res.json();
+    if (json.status === "success") {
+      adminDashboardData = json.adminData;
+      if (json.publicData) applyPublicPayload(json.publicData);
+      showSyncPill("✅ FAQ enregistrée !", true);
+    } else {
+      appData.faq = prevSnapshot;
+      renderEchanges();
+      hideSyncPill();
+      alert("❌ " + (json.message || "Erreur lors de l'enregistrement de la FAQ."));
+    }
+  } catch (err) {
+    appData.faq = prevSnapshot;
+    renderEchanges();
+    hideSyncPill();
+    alert("❌ Erreur de connexion lors de l'enregistrement de la FAQ.");
+  }
+}
+
+async function deleteFaqFromPage(id) {
+  if (!adminSession || !confirm("Supprimer cette question de la FAQ ?")) return;
+  const prevSnapshot = JSON.parse(JSON.stringify(appData.faq || []));
+  appData.faq = (appData.faq || []).filter(f => String(f.ID) !== String(id));
+  renderEchanges();
+  if (!API_URL) return;
+  showSyncPill("⏳ Suppression...");
+  try {
+    const res = await fetch(API_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "deleteItem",
+        identifiant: adminSession.identifiant,
+        motDePasse: adminSession.motDePasse,
+        table: "FAQ",
+        id
+      })
+    });
+    const json = await res.json();
+    if (json.status === "success") {
+      adminDashboardData = json.adminData;
+      if (json.publicData) applyPublicPayload(json.publicData);
+      showSyncPill("✅ FAQ supprimée", true);
+    } else {
+      appData.faq = prevSnapshot;
+      renderEchanges();
+      hideSyncPill();
+      alert("❌ " + (json.message || "Impossible de supprimer cette FAQ."));
+    }
+  } catch (err) {
+    appData.faq = prevSnapshot;
+    renderEchanges();
+    hideSyncPill();
+    alert("❌ Erreur de connexion lors de la suppression.");
   }
 }
 
@@ -2984,6 +3118,7 @@ function logoutAdmin() {
   } catch (se) {}
   closeHomeActuBox();
   closeEquipeQuickForm();
+  closeFaqQuickForm();
   toggleMenuEditor(false);
   togglePrevQuickAdd(false);
   toggleEditConseilHome(false);

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aipe-ferrieres-v12';
+const CACHE_NAME = 'aipe-ferrieres-v13';
 const ASSETS = [
   './',
   './index.html',

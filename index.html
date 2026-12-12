@@ -568,7 +568,36 @@
         </form>
       </div>
 
-      <h3 class="section-title" style="margin-top:18px;">❓ Foire Aux Questions (FAQ)</h3>
+      <div class="section-heading-row" style="margin-top:18px;">
+        <h3 class="section-title" style="margin-bottom:0;">❓ Foire Aux Questions (FAQ)</h3>
+        <button type="button" id="btn-faq-quick-add" class="btn-edit hidden" onclick="openFaqQuickForm(null)">➕ Ajouter une FAQ</button>
+      </div>
+      <div id="faq-quick-box" class="card hidden" style="border:2px solid var(--primary); margin-bottom:14px;">
+        <h4 id="faq-quick-title" style="margin-bottom:10px; color:var(--primary-dark);">➕ Ajouter une question FAQ</h4>
+        <form id="faq-quick-form" onsubmit="submitFaqQuickForm(event)">
+          <input type="hidden" id="faq-quick-id" value="">
+          <div class="form-group">
+            <label>Catégorie</label>
+            <input type="text" id="faq-quick-cat" class="form-control" placeholder="Ex : Cantine / Périscolaire, Vie scolaire, Rôle des RPE" value="Vie scolaire">
+          </div>
+          <div class="form-group">
+            <label>Question *</label>
+            <input type="text" id="faq-quick-question" class="form-control" required>
+          </div>
+          <div class="form-group">
+            <label>Réponse *</label>
+            <textarea id="faq-quick-reponse" class="form-control" rows="3" required></textarea>
+          </div>
+          <div class="form-group">
+            <label>Lien utile (URL complète commençant par https://, optionnel)</label>
+            <input type="url" id="faq-quick-lien" class="form-control" placeholder="https://...">
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button type="submit" id="faq-quick-submit-btn" class="btn-primary">💾 Enregistrer la FAQ</button>
+            <button type="button" class="chip" onclick="closeFaqQuickForm()">Annuler</button>
+          </div>
+        </form>
+      </div>
       <div id="faq-list"></div>
 
       <h3 class="section-title" style="margin-top:20px;">🏫 Écoles & Contacts utiles</h3>
