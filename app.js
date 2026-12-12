@@ -1678,6 +1678,7 @@ function renderCalendarGrid() {
     if (vac) topBadges.push(`<span class="mini-dot" style="background:#D4A017;" title="${escapeHtml(vac.label)}"></span>`);
     if (ferie) topBadges.push(`<span class="mini-dot" style="background:#E85A71;" title="${escapeHtml(ferie)}"></span>`);
 
+    const nonEmptyCount = lanes.filter(Boolean).length;
     let eventsStackHtml = "";
     for (let l = 0; l < lanes.length; l++) {
       const entry = lanes[l];
@@ -1688,6 +1689,10 @@ function renderCalendarGrid() {
 
       const { ev, isGlobalStart, isGlobalEnd, isVisualStart, isVisualEnd, spanCount } = entry;
       const pillClasses = ["cal-ev-pill", getEventPillClass(ev.Ecole)];
+      const isSingleDay = spanCount === 1 && isGlobalStart && isGlobalEnd;
+      const hasMultiDayBelow = lanes.slice(l + 1).some(
+        other => other && (other.spanCount > 1 || !other.isGlobalStart || !other.isGlobalEnd)
+      );
 
       if (spanCount > 1) {
         if (isVisualStart) pillClasses.push("span-start", "span-label-holder");
@@ -1697,6 +1702,11 @@ function renderCalendarGrid() {
         if (!isGlobalStart && !isGlobalEnd) pillClasses.push("span-mid");
         else if (!isGlobalStart) pillClasses.push("span-end");
         else if (!isGlobalEnd) pillClasses.push("span-start");
+      }
+
+      if (isSingleDay && !hasMultiDayBelow) {
+        if (nonEmptyCount === 1) pillClasses.push("cal-ev-wrap");
+        else if (nonEmptyCount === 2) pillClasses.push("cal-ev-wrap-2");
       }
 
       const labelText = isVisualStart ? escapeHtml(ev.Titre) : "&nbsp;";
