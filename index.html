@@ -567,18 +567,31 @@
 
     <!-- ================= 6. PRÉVENTION ================= -->
     <section id="sec-prevention" class="page-section">
-      <!-- Vue Liste Prévention -->
+      <!-- Vue Hub Prévention (6 thématiques illustrées + fiches complémentaires RPE) -->
       <div id="prevention-list-view">
-        <div class="section-heading-row">
-          <h2 class="page-title" style="margin-bottom:0;">💛 Espace Prévention</h2>
-          <button type="button" id="btn-prev-quick-add" class="btn-edit hidden" onclick="togglePrevQuickAdd()">➕ Ajouter une fiche</button>
+        <div class="prev-hub-hero">
+          <div class="prev-hub-hero-top">
+            <div style="flex:1; min-width:220px;">
+              <div class="section-heading-row" style="margin-bottom:4px;">
+                <h2 class="page-title" style="margin-bottom:0;">💛 Espace Prévention & Bien-être</h2>
+                <button type="button" id="btn-prev-quick-add" class="btn-edit hidden" onclick="togglePrevQuickAdd()">➕ Ajouter une fiche</button>
+              </div>
+              <p style="font-size:0.86rem; color:var(--text-muted); line-height:1.45;">
+                Un espace illustré, rassurant et ludique à parcourir avec votre enfant. Choisissez son âge : les <strong>illustrations, conseils et mini-quiz de 4 questions</strong> s'adaptent !
+              </p>
+            </div>
+            <div class="prev-age-box">
+              <div class="prev-age-label">Âge de mon enfant :</div>
+              <div class="prev-age-switch" id="prev-hub-age-switch">
+                <button type="button" class="prev-age-btn active" data-age="mat" onclick="setPreventionAgeMode('mat')">🧸 3-6 ans (Mat.)</button>
+                <button type="button" class="prev-age-btn" data-age="elem" onclick="setPreventionAgeMode('elem')">🎒 6-11 ans (Élém.)</button>
+              </div>
+            </div>
+          </div>
         </div>
-        <p style="font-size:0.88rem; color:var(--text-muted); margin-bottom:12px;">
-          Fiches éducatives illustrées et ressources pour accompagner le dialogue parents-enfants. Ouvrez un sujet pour lire la fiche complète.
-        </p>
 
-        <!-- Formulaire RPE d'ajout d'une fiche Prévention -->
-        <div id="prev-quick-add-box" class="card hidden" style="border:2px solid var(--primary);">
+        <!-- Formulaire RPE d'ajout d'une fiche Prévention (strictement masqué hors adminSession) -->
+        <div id="prev-quick-add-box" class="card hidden" style="border:2px solid var(--primary); margin-bottom:16px;">
           <h4 style="margin-bottom:10px; color:var(--primary-dark);">➕ Nouvelle fiche Prévention (Espace RPE)</h4>
           <form id="prev-quick-form" onsubmit="submitPrevQuickForm(event)">
             <div class="form-row-2">
@@ -629,25 +642,43 @@
           </form>
         </div>
 
-        <!-- Recherche rapide + filtre Niveau -->
-        <div class="prev-search-wrap">
-          <input type="search" id="prev-search-input" class="form-control" placeholder="🔍 Rechercher un sujet, un mot-clé..." oninput="setPreventionSearch(this.value)">
-        </div>
-        <div class="filter-bar" id="prevention-niveau-bar" style="margin-bottom:6px;">
-          <button type="button" class="chip active" onclick="setPreventionNiveau('Tous', this)">🎯 Tous niveaux</button>
-          <button type="button" class="chip" onclick="setPreventionNiveau('Maternelle', this)">🧸 Maternelle</button>
-          <button type="button" class="chip" onclick="setPreventionNiveau('Elementaire', this)">🎒 Élémentaire</button>
+        <!-- Grille des 6 grandes thématiques illustrées -->
+        <div id="prev-themes-hub-grid" class="prev-themes-hub-grid"></div>
+
+        <!-- Bandeau numéros d'écoute gratuits & cadre éthique -->
+        <div class="prev-help-banner">
+          <div class="prev-help-title">🆘 Besoin d'une écoute ou d'une aide urgente ? (Gratuit & confidentiel)</div>
+          <div class="prev-help-pills">
+            <a href="tel:119" class="prev-help-pill rose">📞 119 — Allô Enfance en Danger (24h/24)</a>
+            <a href="tel:3018" class="prev-help-pill cyan">📞 3018 — Harcèlement & cyberharcèlement</a>
+          </div>
+          <p class="prev-help-note">
+            ℹ️ Ces pages sont des supports éducatifs de prévention (repères EVAR, CIIVISE, protocole pHARe, Conseil de l'Europe, 3-6-9-12). Elles ne remplacent pas un avis médical ou psychologique.
+          </p>
         </div>
 
-        <!-- Filtres par thème (uniquement thèmes existants) -->
-        <div class="filter-bar" id="prevention-filter-bar">
-          <button type="button" class="chip active" onclick="setPreventionTheme('Tous', this)">Tous thèmes</button>
+        <!-- Fiches complémentaires publiées par l'équipe AIPE -->
+        <div class="prev-rpe-extra-section">
+          <h3 class="section-title" style="margin-bottom:8px;">📑 Fiches complémentaires de l'équipe AIPE</h3>
+          <div class="prev-search-wrap">
+            <input type="search" id="prev-search-input" class="form-control" placeholder="🔍 Rechercher une fiche complémentaire, un mot-clé..." oninput="setPreventionSearch(this.value)">
+          </div>
+          <div class="filter-bar" id="prevention-niveau-bar" style="margin-bottom:6px;">
+            <button type="button" class="chip active" onclick="setPreventionNiveau('Tous', this)">🎯 Tous niveaux</button>
+            <button type="button" class="chip" onclick="setPreventionNiveau('Maternelle', this)">🧸 Maternelle</button>
+            <button type="button" class="chip" onclick="setPreventionNiveau('Elementaire', this)">🎒 Élémentaire</button>
+          </div>
+          <div class="filter-bar" id="prevention-filter-bar">
+            <button type="button" class="chip active" onclick="setPreventionTheme('Tous', this)">Tous thèmes</button>
+          </div>
+          <div id="prevention-list"></div>
         </div>
-
-        <div id="prevention-list"></div>
       </div>
 
-      <!-- Vue Page Article dédiée à une fiche Prévention -->
+      <!-- Vue Page dédiée à l'une des 6 grandes thématiques -->
+      <div id="prevention-theme-view" class="hidden"></div>
+
+      <!-- Vue Page Article dédiée à une fiche Prévention RPE -->
       <div id="prevention-detail-view" class="hidden"></div>
     </section>
 
@@ -1043,6 +1074,7 @@
     </button>
   </nav>
 
+  <script src="prevention-content.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

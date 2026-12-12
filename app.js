@@ -162,6 +162,11 @@ let currentDocsFilter = "Tous";
 const expandedDocIds = {};
 const pollTempSelections = {};
 let deferredPwaPrompt = null;
+let prevAgeMode = "mat";
+let activePrevThemeId = null;
+let activePrevSubTab = "comprendre";
+let prevPickedWeather = null;
+const prevQuizState = {};
 let adminSession = null;
 let adminDashboardData = null;
 let currentAdminTab = "questions";
@@ -248,6 +253,15 @@ function handleLightboxBackdropClick(e) {
 function handleHashDeepLink() {
   const hash = String(window.location.hash || "").trim();
   if (!hash) return;
+  const themeMatch = /^#prevention-theme-([a-z0-9_-]+)$/i.exec(hash);
+  if (themeMatch) {
+    const tid = themeMatch[1].toLowerCase();
+    if (typeof PREVENTION_THEMES_CATALOG !== "undefined" && PREVENTION_THEMES_CATALOG.some(t => t.id === tid)) {
+      navigateTo("prevention");
+      openPreventionThemePage(tid, "comprendre");
+      return;
+    }
+  }
   const prevMatch = /^#prevention-(.+)$/.exec(hash);
   if (prevMatch) {
     const targetId = decodeURIComponent(prevMatch[1]);
@@ -360,8 +374,9 @@ function escapeAttr(str) {
 }
 
 function navigateTo(target) {
-  if (target === "prevention" && activePreventionId) {
-    closePreventionArticle();
+  if (target === "prevention") {
+    if (activePreventionId) closePreventionArticle();
+    if (activePrevThemeId) closePreventionThemePage();
   }
   document.querySelectorAll(".page-section").forEach(sec => sec.classList.remove("active"));
   const targetSec = document.getElementById("sec-" + target);
@@ -2268,11 +2283,13 @@ async function deleteEventFromBubble(eventId) {
 
 // ================= 5. PRÉVENTION : PAGE DÉDIÉE, RECHERCHE, GALERIE & ÉDITION DIRECTE =================
 function getExistingPreventionThemes() {
-  return Array.from(new Set(
-    (appData.prevention || [])
-      .map(p => String(p.Theme || "").trim())
-      .filter(Boolean)
-  ));
+  const fromCatalog = (typeof PREVENTION_THEMES_CATALOG !== "undefined")
+    ? PREVENTION_THEMES_CATALOG.map(t => t.sheetThemeName || t.title)
+    : [];
+  const fromSheet = (appData.prevention || [])
+    .map(p => String(p.Theme || "").trim())
+    .filter(Boolean);
+  return Array.from(new Set([...fromCatalog, ...fromSheet]));
 }
 
 function populatePrevThemeSelect(selectId, newInputId, selectedTheme) {
@@ -2433,6 +2450,10 @@ function estimateReadingMinutes(text) {
 }
 
 function renderPrevention() {
+  renderPreventionThemesHub();
+  if (activePrevThemeId && !activePreventionId) {
+    renderPreventionThemePage();
+  }
   renderPreventionFilterBar();
   const container = document.getElementById("prevention-list");
   if (!container) return;
@@ -2573,8 +2594,10 @@ function openPreventionArticle(id, startInEditMode = false) {
   }
 
   const listView = document.getElementById("prevention-list-view");
+  const themeView = document.getElementById("prevention-theme-view");
   const detailView = document.getElementById("prevention-detail-view");
   if (listView) listView.classList.add("hidden");
+  if (themeView) themeView.classList.add("hidden");
   if (detailView) detailView.classList.remove("hidden");
 
   try {
@@ -2593,10 +2616,19 @@ function closePreventionArticle() {
   activePreventionId = null;
   isEditingPreventionDetail = false;
   const listView = document.getElementById("prevention-list-view");
+  const themeView = document.getElementById("prevention-theme-view");
   const detailView = document.getElementById("prevention-detail-view");
   if (detailView) {
     detailView.classList.add("hidden");
     detailView.innerHTML = "";
+  }
+  if (activePrevThemeId && themeView) {
+    themeView.classList.remove("hidden");
+    renderPreventionThemePage();
+    try {
+      history.replaceState(null, "", "#prevention-theme-" + encodeURIComponent(activePrevThemeId));
+    } catch (e) {}
+    return;
   }
   if (listView) listView.classList.remove("hidden");
   if (String(window.location.hash || "").startsWith("#prevention-")) {
@@ -5773,4 +5805,439 @@ async function submitChangeOwnPassword(e) {
   } finally {
     if (btn) btn.disabled = false;
   }
+}
+
+// =========================================================================
+// ========== V17 : PRÉVENTION THÉMATIQUE ILLUSTRÉE & MINI-QUIZ 4Q ==========
+// =========================================================================
+
+function getPrevQuizState(themeId, age) {
+  const key = `${themeId}_${age}`;
+  if (!prevQuizState[key]) prevQuizState[key] = { idx: 0, answers: [] };
+  return prevQuizState[key];
+}
+
+function setPreventionAgeMode(age) {
+  prevAgeMode = age === "elem" ? "elem" : "mat";
+  document.querySelectorAll("#prev-hub-age-switch .prev-age-btn").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.age === prevAgeMode);
+  });
+  renderPreventionThemesHub();
+  if (activePrevThemeId) {
+    renderPreventionThemePage();
+  }
+}
+
+function renderPreventionThemesHub() {
+  const grid = document.getElementById("prev-themes-hub-grid");
+  if (!grid || typeof PREVENTION_THEMES_CATALOG === "undefined") return;
+
+  grid.innerHTML = PREVENTION_THEMES_CATALOG.map(t => {
+    const imgUrl = (t.images && t.images[prevAgeMode]) || "";
+    const ageLabel = prevAgeMode === "mat" ? "🧸 3-6 ans" : "🎒 6-11 ans";
+    return `
+      <button type="button" class="prev-theme-hub-card ${escapeAttr(t.universe)}" onclick="openPreventionThemePage('${escapeAttr(t.id)}', 'comprendre')">
+        <div class="prev-hub-illus-frame">
+          <img src="${escapeAttr(imgUrl)}" alt="Illustration ${escapeAttr(t.title)}" loading="lazy">
+          <span class="prev-hub-badge-float">${t.icon} ${escapeHtml(t.badge)}</span>
+        </div>
+        <div style="padding:2px 4px;">
+          <div class="prev-hub-card-title">${escapeHtml(t.title)}</div>
+          <div class="prev-hub-card-desc">${escapeHtml(t.tagline)}</div>
+        </div>
+        <div class="prev-hub-card-foot">
+          <span>${ageLabel} · Quiz 4 questions</span>
+          <span>Ouvrir →</span>
+        </div>
+      </button>
+    `;
+  }).join("");
+}
+
+function openPreventionThemePage(themeId, initialSubTab = "comprendre") {
+  if (typeof PREVENTION_THEMES_CATALOG === "undefined") return;
+  const t = PREVENTION_THEMES_CATALOG.find(item => item.id === themeId);
+  if (!t) return;
+
+  activePrevThemeId = t.id;
+  activePrevSubTab = initialSubTab || "comprendre";
+  activePreventionId = null;
+
+  const listView = document.getElementById("prevention-list-view");
+  const detailView = document.getElementById("prevention-detail-view");
+  const themeView = document.getElementById("prevention-theme-view");
+  if (listView) listView.classList.add("hidden");
+  if (detailView) detailView.classList.add("hidden");
+  if (themeView) themeView.classList.remove("hidden");
+
+  trackPreventionConsultation();
+
+  try {
+    history.replaceState(null, "", "#prevention-theme-" + encodeURIComponent(t.id));
+  } catch (e) {}
+
+  renderPreventionThemePage();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function closePreventionThemePage() {
+  activePrevThemeId = null;
+  const listView = document.getElementById("prevention-list-view");
+  const themeView = document.getElementById("prevention-theme-view");
+  if (themeView) {
+    themeView.classList.add("hidden");
+    themeView.innerHTML = "";
+  }
+  if (listView) listView.classList.remove("hidden");
+  if (String(window.location.hash || "").startsWith("#prevention-theme-")) {
+    try {
+      history.replaceState(null, "", window.location.pathname + window.location.search);
+    } catch (e) {}
+  }
+}
+
+function setPrevThemeSubTab(subTab) {
+  activePrevSubTab = subTab || "comprendre";
+  renderPreventionThemePage();
+}
+
+function pickPrevWeather(key) {
+  prevPickedWeather = key;
+  renderPreventionThemePage();
+}
+
+function answerPrevQuizOption(themeId, optIdx) {
+  const t = PREVENTION_THEMES_CATALOG.find(item => item.id === themeId);
+  if (!t) return;
+  const st = getPrevQuizState(themeId, prevAgeMode);
+  const qObj = t.childByAge[prevAgeMode].quiz[st.idx];
+  if (!qObj || !qObj.opts[optIdx]) return;
+  st.answers[st.idx] = { optIdx, good: Boolean(qObj.opts[optIdx].good) };
+  renderPreventionThemePage();
+}
+
+function nextPrevQuizQuestion(themeId) {
+  const st = getPrevQuizState(themeId, prevAgeMode);
+  st.idx += 1;
+  renderPreventionThemePage();
+}
+
+function resetPrevQuiz(themeId) {
+  prevQuizState[`${themeId}_${prevAgeMode}`] = { idx: 0, answers: [] };
+  renderPreventionThemePage();
+}
+
+function sharePreventionThemeOnWhatsApp(themeId) {
+  const t = PREVENTION_THEMES_CATALOG.find(item => item.id === themeId);
+  if (!t) return;
+  const ageTxt = prevAgeMode === "mat" ? "Maternelle (3-6 ans)" : "Élémentaire (6-11 ans)";
+  const msg = `${t.icon} Espace Prévention AIPE Ferrières-en-Brie — « ${t.title} » (${ageTxt})\nIllustrations, conseils parents, activité famille et mini-quiz enfant :`;
+  shareViaWhatsApp(msg, "#prevention-theme-" + encodeURIComponent(t.id));
+}
+
+function getRelatedSheetPostsForTheme(themeObj) {
+  const allPosts = appData.prevention || [];
+  const kws = (themeObj.matchKeywords || []).map(k => k.toLowerCase());
+  const exact = String(themeObj.sheetThemeName || themeObj.title || "").toLowerCase();
+  return allPosts.filter(p => {
+    const th = String(p.Theme || "").toLowerCase();
+    const ti = String(p.Titre_Fiche || "").toLowerCase();
+    if (th === exact) return true;
+    return kws.some(k => th.includes(k) || ti.includes(k));
+  });
+}
+
+function renderPrevThemeQuizWidget(t, ageBlock) {
+  const st = getPrevQuizState(t.id, prevAgeMode);
+  const total = ageBlock.quiz.length;
+  const finished = st.idx >= total;
+
+  const dotsHtml = ageBlock.quiz.map((_, i) => {
+    const ans = st.answers[i];
+    let cls = "";
+    let txt = String(i + 1);
+    if (ans) { cls = ans.good ? "done-ok" : "done-try"; txt = ans.good ? "★" : "!"; }
+    else if (i === st.idx) { cls = "current"; }
+    return `<span class="prev-quiz-dot ${cls}">${txt}</span>`;
+  }).join("");
+
+  if (finished) {
+    const score = st.answers.filter(a => a && a.good).length;
+    const stars = "⭐".repeat(Math.max(1, score));
+    return `
+      <div class="prev-quiz-box" style="text-align:center;">
+        <div style="font-size:2rem; margin-bottom:4px;">🏆</div>
+        <div style="font-size:1rem; font-weight:900; color:var(--t-dark);">Bravo ! Mini-quiz terminé !</div>
+        <div style="font-size:1.3rem; margin:6px 0;">${stars}</div>
+        <p style="font-size:0.86rem; font-weight:800; color:var(--text); margin-bottom:8px;">
+          Score : ${score} / ${total} bonnes réponses (${prevAgeMode === "mat" ? "Maternelle 3-6 ans" : "Élémentaire 6-11 ans"})
+        </p>
+        <p style="font-size:0.8rem; color:var(--text-muted); margin-bottom:12px;">
+          L'essentiel est d'en discuter ensemble à la maison : chaque question aide à prendre les bons réflexes !
+        </p>
+        <button type="button" class="btn-primary" style="background:var(--t-main); border-radius:999px;" onclick="resetPrevQuiz('${escapeAttr(t.id)}')">
+          ↺ Rejouer le quiz
+        </button>
+      </div>
+    `;
+  }
+
+  const qObj = ageBlock.quiz[st.idx];
+  const currentAns = st.answers[st.idx];
+
+  return `
+    <div class="prev-quiz-box">
+      <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:9px;">
+        <span style="background:var(--t-main); color:#fff; font-size:0.7rem; font-weight:900; padding:3px 10px; border-radius:999px;">
+          🌟 MINI-QUIZ (${st.idx + 1} / ${total}) — ET TOI, TU FAIS QUOI ?
+        </span>
+        <div class="prev-quiz-dots">${dotsHtml}</div>
+      </div>
+
+      <p style="font-size:0.9rem; font-weight:800; color:var(--text); margin-bottom:10px; line-height:1.4;">${escapeHtml(qObj.q)}</p>
+
+      <div>
+        ${qObj.opts.map((opt, idx) => {
+          const isPicked = currentAns && currentAns.optIdx === idx;
+          const cls = isPicked ? (opt.good ? "good" : "gentle") : "";
+          return `
+            <button type="button" class="prev-quiz-opt ${cls}" onclick="answerPrevQuizOption('${escapeAttr(t.id)}', ${idx})">
+              <span style="font-size:1.25rem; flex-shrink:0;">${opt.ico}</span>
+              <span>${escapeHtml(opt.t)}</span>
+            </button>
+          `;
+        }).join("")}
+      </div>
+
+      ${currentAns ? `
+        <div class="prev-quiz-fb ${currentAns.good ? "good" : "gentle"}">
+          <span style="flex:1; min-width:190px;">${escapeHtml(qObj.opts[currentAns.optIdx].fb)}</span>
+          <button type="button" onclick="nextPrevQuizQuestion('${escapeAttr(t.id)}')" style="background:var(--t-main); color:#fff; border:none; border-radius:999px; padding:7px 14px; font-size:0.78rem; font-weight:800; cursor:pointer; white-space:nowrap;">
+            ${st.idx + 1 < total ? "Question suivante →" : "Voir mon score 🏆"}
+          </button>
+        </div>
+      ` : ""}
+    </div>
+  `;
+}
+
+function renderPreventionThemePage() {
+  const box = document.getElementById("prevention-theme-view");
+  if (!box || !activePrevThemeId || typeof PREVENTION_THEMES_CATALOG === "undefined") return;
+  const t = PREVENTION_THEMES_CATALOG.find(item => item.id === activePrevThemeId);
+  if (!t) return;
+
+  const ageBlock = t.childByAge[prevAgeMode];
+  const imgUrl = (t.images && t.images[prevAgeMode]) || "";
+  const imgCap = `${t.icon} ${t.title} (${prevAgeMode === "mat" ? "Maternelle 3-6 ans" : "Élémentaire 6-11 ans"})`;
+
+  let bodyHtml = "";
+  if (activePrevSubTab === "comprendre") {
+    bodyHtml = `
+      <div class="prev-story-illus-card">
+        <div role="button" tabindex="0" data-url="${escapeAttr(imgUrl)}" data-caption="${escapeAttr(imgCap)}" onclick="openImageLightboxFromEl(this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openImageLightboxFromEl(this);}" title="Toucher pour agrandir l'illustration">
+          <img src="${escapeAttr(imgUrl)}" alt="${escapeAttr(imgCap)}">
+        </div>
+        <div class="prev-story-caption-row">
+          <p class="prev-story-prompt">${escapeHtml(ageBlock.imagePrompt)}</p>
+          <button type="button" class="chip" data-url="${escapeAttr(imgUrl)}" data-caption="${escapeAttr(imgCap)}" onclick="openImageLightboxFromEl(this)" style="font-size:0.74rem; padding:4px 10px;">🔍 Agrandir</button>
+        </div>
+      </div>
+
+      <div class="prev-content-block">
+        <div style="font-size:0.74rem; font-weight:900; color:var(--t-dark); margin-bottom:4px;">✨ LE PETIT MESSAGE POUR TOI</div>
+        <p style="font-size:0.9rem; font-weight:700; color:var(--text); line-height:1.5;">${escapeHtml(t.heroLead)}</p>
+      </div>
+
+      <div class="prev-content-block tinted">
+        <h3 style="font-size:0.94rem; font-weight:900; color:var(--t-dark); margin-bottom:10px;">${escapeHtml(ageBlock.heading)}</h3>
+        <div class="prev-rules-grid">
+          ${ageBlock.tiles.map(tile => `
+            <div class="prev-rule-tile">
+              <div class="prev-rule-ico" aria-hidden="true">${tile.ico}</div>
+              <div class="prev-rule-text">${escapeHtml(tile.text)}</div>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+
+      ${renderPrevThemeQuizWidget(t, ageBlock)}
+
+      <div class="prev-mantra-box">
+        <span style="font-size:1.65rem;" aria-hidden="true">🧠</span>
+        <div>
+          <div style="font-size:0.7rem; font-weight:900; color:var(--t-dark); text-transform:uppercase;">Phrase essentielle à retenir</div>
+          <div style="font-size:0.9rem; font-weight:900; color:var(--text); line-height:1.38;">« ${escapeHtml(t.mantra)} »</div>
+        </div>
+      </div>
+
+      <div class="prev-shortcuts-duo">
+        <button type="button" class="prev-shortcut-btn" onclick="setPrevThemeSubTab('parents')">
+          <div style="font-size:0.84rem; font-weight:900; color:var(--t-dark);">💬 Comment en parler avec mon enfant ? →</div>
+          <div style="font-size:0.74rem; color:var(--text-muted); margin-top:2px;">Phrases utiles, repères locaux & conseils</div>
+        </button>
+        <button type="button" class="prev-shortcut-btn" onclick="setPrevThemeSubTab('ressources')">
+          <div style="font-size:0.84rem; font-weight:900; color:var(--t-dark);">📚 Nos ressources et nos livres →</div>
+          <div style="font-size:0.74rem; color:var(--text-muted); margin-top:2px;">Sélection 3-6 / 6-11 ans & liens officiels</div>
+        </button>
+      </div>
+    `;
+  } else if (activePrevSubTab === "parents") {
+    bodyHtml = `
+      <div class="prev-content-block">
+        <h3 style="font-size:0.98rem; font-weight:900; color:var(--t-dark); margin-bottom:10px;">👨‍👩‍👧‍👦 Comment en parler avec mon enfant ?</h3>
+        ${t.parents.tips.map(tip => `
+          <div style="display:flex; align-items:flex-start; gap:8px; font-size:0.86rem; line-height:1.48; margin-bottom:8px;">
+            <span style="width:8px; height:8px; border-radius:50%; background:var(--t-main); margin-top:7px; flex-shrink:0;"></span>
+            <span>${escapeHtml(tip)}</span>
+          </div>
+        `).join("")}
+      </div>
+
+      <div class="prev-content-block tinted">
+        <h4 style="font-size:0.88rem; font-weight:900; color:var(--t-dark); margin-bottom:8px;">💬 Des phrases concrètes qui aident vraiment</h4>
+        ${t.parents.goodPhrases.map(ph => `<div class="prev-phrase-quote">${escapeHtml(ph)}</div>`).join("")}
+      </div>
+
+      <div class="prev-content-block" style="background:#FFF8F8; border-color:#F3CDD5;">
+        <h4 style="font-size:0.88rem; font-weight:900; color:var(--t-dark); margin-bottom:8px;">${escapeHtml(t.parents.protocolTitle)}</h4>
+        ${t.parents.protocolSteps.map(st => `<div style="font-size:0.84rem; line-height:1.48; margin-bottom:5px;">• ${escapeHtml(st)}</div>`).join("")}
+      </div>
+    `;
+  } else if (activePrevSubTab === "activite") {
+    const weatherMessages = {
+      soleil: "Super ! Qu'est-ce qui t'a donné le sourire aujourd'hui ?",
+      nuage: "Une journée avec des hauts et des bas : raconte un bon moment et un moment bof !",
+      pluie: "Un peu de tristesse ou de fatigue ? Un câlin ou un moment calme ferait du bien.",
+      orage: "De la colère ou de la frustration ! On respire ensemble et on met des mots dessus."
+    };
+    const weatherHtml = t.activity.interactiveWeather ? `
+      <div class="prev-weather-grid">
+        ${[
+          { k: "soleil", em: "☀️", lb: "Ensoleillé" },
+          { k: "nuage", em: "🌤️", lb: "Changeant" },
+          { k: "pluie", em: "🌧️", lb: "Pluvieux" },
+          { k: "orage", em: "⛈️", lb: "Orageux" }
+        ].map(w => `
+          <button type="button" class="prev-weather-btn ${prevPickedWeather === w.k ? "picked" : ""}" onclick="pickPrevWeather('${w.k}')">
+            <div style="font-size:1.5rem;">${w.em}</div>
+            <div style="font-size:0.72rem; font-weight:800; margin-top:2px;">${w.lb}</div>
+          </button>
+        `).join("")}
+      </div>
+      ${prevPickedWeather ? `
+        <div style="background:#EFF8E4; border:1px solid #C8E5A3; border-radius:12px; padding:9px 12px; font-size:0.82rem; font-weight:700; color:#3D6909; margin-bottom:10px;">
+          💬 ${escapeHtml(weatherMessages[prevPickedWeather] || "")}
+        </div>
+      ` : ""}
+    ` : "";
+
+    bodyHtml = `
+      <div class="prev-content-block">
+        <h3 style="font-size:1rem; font-weight:900; color:var(--t-dark); margin-bottom:6px;">${escapeHtml(t.activity.title)}</h3>
+        <p style="font-size:0.84rem; color:var(--text-muted); line-height:1.5; margin-bottom:10px;">${escapeHtml(t.activity.desc)}</p>
+        ${weatherHtml}
+        ${t.activity.steps.map(st => `
+          <div style="background:var(--t-soft); border:1px solid var(--t-border); border-radius:13px; padding:10px 12px; font-size:0.84rem; line-height:1.45; margin-bottom:8px;">
+            ${escapeHtml(st)}
+          </div>
+        `).join("")}
+        <div style="background:#FFF8E6; border:1px dashed #E6B13A; border-radius:13px; padding:10px 12px; font-size:0.82rem; font-weight:700; color:#7A5400;">
+          💡 ${escapeHtml(t.activity.bonus)}
+        </div>
+      </div>
+    `;
+  } else {
+    const relatedPosts = getRelatedSheetPostsForTheme(t);
+    bodyHtml = `
+      <div class="prev-content-block">
+        <h3 style="font-size:0.96rem; font-weight:900; color:var(--t-dark); margin-bottom:10px;">📚 Nos lectures conseillées par âge</h3>
+        <div class="prev-books-grid">
+          <div>
+            <div style="font-size:0.78rem; font-weight:900; color:var(--primary-dark); margin-bottom:6px;">🧸 Maternelles (3-6 ans)</div>
+            ${t.books.mat.map(b => `
+              <div class="prev-book-card">
+                <div style="font-size:0.86rem; font-weight:900; color:var(--text);">📖 ${escapeHtml(b.title)}</div>
+                <div style="font-size:0.76rem; font-weight:700; color:var(--primary); margin:2px 0;">${escapeHtml(b.author)}</div>
+                <div style="font-size:0.78rem; color:var(--text-muted); line-height:1.4;">${escapeHtml(b.why)}</div>
+              </div>
+            `).join("")}
+          </div>
+          <div>
+            <div style="font-size:0.78rem; font-weight:900; color:#A15004; margin-bottom:6px;">🎒 Élémentaires (6-11 ans)</div>
+            ${t.books.elem.map(b => `
+              <div class="prev-book-card">
+                <div style="font-size:0.86rem; font-weight:900; color:var(--text);">📖 ${escapeHtml(b.title)}</div>
+                <div style="font-size:0.76rem; font-weight:700; color:#E6801E; margin:2px 0;">${escapeHtml(b.author)}</div>
+                <div style="font-size:0.78rem; color:var(--text-muted); line-height:1.4;">${escapeHtml(b.why)}</div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      </div>
+
+      <div class="prev-content-block tinted">
+        <h4 style="font-size:0.88rem; font-weight:900; color:var(--t-dark); margin-bottom:8px;">🔗 Ressources officielles & locales</h4>
+        ${t.officialLinks.map(l => {
+          const href = safeUrl(l.url);
+          return `
+            <div style="background:#FFFFFF; border:1px solid var(--t-border); border-radius:12px; padding:9px 12px; margin-bottom:8px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+              <div style="flex:1; min-width:180px;">
+                <div style="font-size:0.84rem; font-weight:800; color:var(--t-dark);">${escapeHtml(l.label)}</div>
+                <div style="font-size:0.76rem; color:var(--text-muted);">${escapeHtml(l.info)}</div>
+              </div>
+              ${href ? `<a href="${escapeAttr(href)}" target="_blank" rel="noopener noreferrer" class="btn-edit" style="text-decoration:none;">Ouvrir ↗</a>` : ""}
+            </div>
+          `;
+        }).join("")}
+      </div>
+
+      ${relatedPosts.length ? `
+        <div class="prev-content-block">
+          <h4 style="font-size:0.88rem; font-weight:900; color:var(--primary-dark); margin-bottom:8px;">📑 Fiches complémentaires de l'équipe AIPE sur ce thème</h4>
+          ${relatedPosts.map(p => `
+            <div class="event-card-clickable" onclick="openPreventionArticle('${escapeAttr(p.ID)}', false)" style="background:#F7FBFD; border:1px solid var(--border); border-radius:12px; padding:10px 12px; margin-bottom:8px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                <strong style="font-size:0.88rem;">${escapeHtml(p.Titre_Fiche)}</strong>
+                <span class="badge badge-mat">${escapeHtml(p.Niveau || "Tous niveaux")}</span>
+              </div>
+              <div style="font-size:0.76rem; color:var(--primary-dark); font-weight:800; margin-top:4px;">📖 Lire la fiche complète →</div>
+            </div>
+          `).join("")}
+        </div>
+      ` : ""}
+    `;
+  }
+
+  box.innerHTML = `
+    <div class="${escapeAttr(t.universe)}">
+      <div class="subpage-topbar">
+        <button type="button" class="subpage-back-btn" onclick="closePreventionThemePage()">← Tous les thèmes (6)</button>
+        <div class="prev-age-switch">
+          <button type="button" class="prev-age-btn ${prevAgeMode === "mat" ? "active" : ""}" onclick="setPreventionAgeMode('mat')">🧸 3-6 ans</button>
+          <button type="button" class="prev-age-btn ${prevAgeMode === "elem" ? "active" : ""}" onclick="setPreventionAgeMode('elem')">🎒 6-11 ans</button>
+        </div>
+      </div>
+
+      <div class="prev-theme-hero">
+        <div class="prev-theme-hero-left">
+          <div class="prev-theme-hero-ico" aria-hidden="true">${t.icon}</div>
+          <div>
+            <span style="display:inline-block; background:var(--t-pill); color:var(--t-dark); font-size:0.68rem; font-weight:900; padding:2px 8px; border-radius:999px; margin-bottom:2px;">${escapeHtml(t.badge)}</span>
+            <h2 style="font-size:1.22rem; font-weight:900; color:var(--t-dark); line-height:1.18; margin:0;">${escapeHtml(t.title)}</h2>
+          </div>
+        </div>
+        <button type="button" class="btn-wa-share" onclick="sharePreventionThemeOnWhatsApp('${escapeAttr(t.id)}')">📤 Partager</button>
+      </div>
+
+      <div class="prev-theme-subtabs">
+        <button type="button" class="prev-subtab-btn ${activePrevSubTab === "comprendre" ? "active" : ""}" onclick="setPrevThemeSubTab('comprendre')">📖 Comprendre (Enfant)</button>
+        <button type="button" class="prev-subtab-btn ${activePrevSubTab === "parents" ? "active" : ""}" onclick="setPrevThemeSubTab('parents')">💬 En parler (Parents)</button>
+        <button type="button" class="prev-subtab-btn ${activePrevSubTab === "activite" ? "active" : ""}" onclick="setPrevThemeSubTab('activite')">🎲 Activité famille</button>
+        <button type="button" class="prev-subtab-btn ${activePrevSubTab === "ressources" ? "active" : ""}" onclick="setPrevThemeSubTab('ressources')">📚 Livres & Ressources</button>
+      </div>
+
+      ${bodyHtml}
+    </div>
+  `;
 }
