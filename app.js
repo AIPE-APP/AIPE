@@ -132,6 +132,21 @@ function createEmptyAppData() {
   };
 }
 
+function getLocalTodayIso(dateObj = new Date()) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+  const d = String(dateObj.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function safeUrl(rawUrl, allowDataImage = false) {
+  const s = String(rawUrl || "").trim();
+  if (!s) return "";
+  if (/^https?:\/\//i.test(s) || /^mailto:/i.test(s) || /^tel:/i.test(s)) return s;
+  if (allowDataImage && /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(s)) return s;
+  return "";
+}
+
 let appData = API_URL ? createEmptyAppData() : JSON.parse(JSON.stringify(DEMO_DATA));
 let hasLoadedLiveData = !API_URL;
 let isLoadingPublicData = Boolean(API_URL);
@@ -141,13 +156,16 @@ let currentAdminTab = "questions";
 let currentAgendaFilter = "Tous";
 let currentPrevTheme = "Tous";
 let calViewDate = new Date();
-let selectedDateStr = new Date().toISOString().slice(0, 10);
+let selectedDateStr = getLocalTodayIso();
 let agendaAddCollapsed = true;
 let isSubmittingAgendaEvent = false;
 let uploadedPrevImages = [];
 
 // ================= INITIALISATION =================
 document.addEventListener("DOMContentLoaded", () => {
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  }
   initPasteZones();
   hydratePublicDataFromCache();
   initSeasonalThemes();
@@ -369,7 +387,12 @@ function renderHome() {
   if (isLoadingPublicData && !hasLoadedLiveData) {
     evContainer.innerHTML = `<div class="card"><p style="color:var(--text-muted); font-size:0.9rem;">⏳ Chargement des prochains rendez-vous...</p></div>`;
   } else {
-    const events = (appData.agenda || []).slice(0, 3);
+    const todayIso = getLocalTodayIso();
+    const events = (appData.agenda || [])
+      .map(normalizeEventRecord)
+      .filter(ev => (ev.Date_Fin || ev.Date || "") >= todayIso)
+      .sort((a, b) => String(a.Date + " " + (a.Heure || "")).localeCompare(String(b.Date + " " + (b.Heure || ""))))
+      .slice(0, 3);
     evContainer.innerHTML = events.length ? events.map(ev => `
       <div class="card event-card-clickable" onclick="openEventBubble('${escapeAttr(ev.ID)}')">
         <div class="card-header">
@@ -380,14 +403,19 @@ function renderHome() {
           📆 ${escapeHtml(formatEventDateTimeLine(ev))} • 📍 ${escapeHtml(ev.Lieu)}
         </p>
       </div>
-    `).join("") : `<p style="color:var(--text-muted); font-size:0.9rem;">Aucun événement programmé prochainement.</p>`;
+    `).join("") : `<p style="color:var(--text-muted); font-size:0.9rem;">Aucun événement à venir pour le moment.</p>`;
   }
 
   const actusContainer = document.getElementById("home-actus-list");
   if (isLoadingPublicData && !hasLoadedLiveData) {
     actusContainer.innerHTML = `<div class="card"><p style="color:var(--text-muted); font-size:0.9rem;">⏳ Chargement des actualités...</p></div>`;
   } else {
-    const actus = appData.actualites || [];
+    const actus = [...(appData.actualites || [])].sort((a, b) => {
+      const da = String(a.Date_Publication || a.Date_Pub || "").slice(0, 10);
+      const db = String(b.Date_Publication || b.Date_Pub || "").slice(0, 10);
+      if (db !== da) return db.localeCompare(da);
+      return String(b.ID || "").localeCompare(String(a.ID || ""), undefined, { numeric: true });
+    });
     actusContainer.innerHTML = actus.length ? actus.map(a => `
       <div class="card">
         <div class="card-header">
@@ -413,6 +441,7 @@ function toggleEditConseilHome(forceState) {
   const ed = document.getElementById("home-conseil-editor");
   const inp = document.getElementById("home-conseil-input");
   const show = forceState !== undefined ? forceState : ed.classList.contains("hidden");
+  if (show && !adminSession) return;
   if (show) {
     inp.value = appData.conseilMois || DEFAULT_CONSEIL_MOIS;
     ed.classList.remove("hidden");
@@ -425,22 +454,39 @@ async function saveConseilFromHome() {
   if (!adminSession) return;
   const texte = document.getElementById("home-conseil-input").value.trim();
   if (!texte) return;
+  const previous = appData.conseilMois;
   appData.conseilMois = texte;
   toggleEditConseilHome(false);
   renderHome();
   if (!API_URL) return;
-  await fetch(API_URL, {
-    method: "POST",
-    body: JSON.stringify({
-      action: "updateConseilMois",
-      identifiant: adminSession.identifiant,
-      motDePasse: adminSession.motDePasse,
-      texte
-    })
-  });
+  try {
+    const res = await fetch(API_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "updateConseilMois",
+        identifiant: adminSession.identifiant,
+        motDePasse: adminSession.motDePasse,
+        texte
+      })
+    });
+    const json = await res.json();
+    if (json.status === "success") {
+      if (json.adminData) adminDashboardData = json.adminData;
+      if (json.publicData) applyPublicPayload(json.publicData);
+    } else {
+      appData.conseilMois = previous;
+      renderHome();
+      alert("❌ " + (json.message || "Impossible d'enregistrer le conseil."));
+    }
+  } catch (err) {
+    appData.conseilMois = previous;
+    renderHome();
+    alert("❌ Erreur de connexion lors de l'enregistrement du conseil.");
+  }
 }
 
 function openQuickAddActu() {
+  if (!adminSession) return;
   document.getElementById("home-actu-form-title").textContent = "➕ Publier une actualité";
   document.getElementById("home-actu-id").value = "";
   document.getElementById("home-actu-titre").value = "";
@@ -449,6 +495,7 @@ function openQuickAddActu() {
 }
 
 function editHomeActu(id) {
+  if (!adminSession) return;
   const a = (appData.actualites || []).find(item => String(item.ID) === String(id));
   if (!a) return;
   document.getElementById("home-actu-form-title").textContent = "✏️ Modifier l'actualité";
@@ -501,7 +548,11 @@ async function submitHomeActu(e) {
       adminDashboardData = json.adminData;
       closeHomeActuBox();
       if (json.publicData) applyPublicPayload(json.publicData);
+    } else {
+      alert("❌ " + (json.message || "Erreur lors de l'enregistrement."));
     }
+  } catch (err) {
+    alert("❌ Erreur de connexion lors de l'enregistrement de l'actualité.");
   } finally {
     btn.disabled = false;
     btn.textContent = "💾 Enregistrer";
@@ -515,20 +566,26 @@ async function deleteHomeActu(id) {
     renderAll();
     return;
   }
-  const res = await fetch(API_URL, {
-    method: "POST",
-    body: JSON.stringify({
-      action: "deleteItem",
-      identifiant: adminSession.identifiant,
-      motDePasse: adminSession.motDePasse,
-      table: "Actualites",
-      id
-    })
-  });
-  const json = await res.json();
-  if (json.status === "success") {
-    adminDashboardData = json.adminData;
-    if (json.publicData) applyPublicPayload(json.publicData);
+  try {
+    const res = await fetch(API_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "deleteItem",
+        identifiant: adminSession.identifiant,
+        motDePasse: adminSession.motDePasse,
+        table: "Actualites",
+        id
+      })
+    });
+    const json = await res.json();
+    if (json.status === "success") {
+      adminDashboardData = json.adminData;
+      if (json.publicData) applyPublicPayload(json.publicData);
+    } else {
+      alert("❌ " + (json.message || "Impossible de supprimer l'actualité."));
+    }
+  } catch (err) {
+    alert("❌ Erreur de connexion lors de la suppression.");
   }
 }
 
@@ -550,9 +607,9 @@ function renderEquipe() {
   const rpes = appData.rpe || [];
 
   rpeEl.innerHTML = rpes.length ? rpes.map(r => {
-    const hasPhoto = Boolean(r.Photo_Url && String(r.Photo_Url).trim());
-    const avatarHtml = hasPhoto
-      ? `<img src="${escapeAttr(r.Photo_Url)}" alt="Photo de ${escapeAttr(r.Prenom_Nom)}" class="rpe-id-photo">`
+    const safePhoto = safeUrl(r.Photo_Url, true);
+    const avatarHtml = safePhoto
+      ? `<img src="${escapeAttr(safePhoto)}" alt="Photo de ${escapeAttr(r.Prenom_Nom)}" class="rpe-id-photo" loading="lazy">`
       : `<div class="rpe-id-photo placeholder" aria-hidden="true">${escapeHtml(getInitials(r.Prenom_Nom))}</div>`;
 
     return `
@@ -600,6 +657,7 @@ function clearRpePhotoField() {
 }
 
 function openEquipeQuickForm(id) {
+  if (!adminSession) return;
   const box = document.getElementById("equipe-quick-box");
   const pool = (adminDashboardData && adminDashboardData.rpe) ? adminDashboardData.rpe : (appData.rpe || []);
   const m = id ? pool.find(item => String(item.ID) === String(id)) : null;
@@ -624,29 +682,75 @@ function closeEquipeQuickForm() {
   document.getElementById("equipe-quick-box").classList.add("hidden");
 }
 
+function compressImageDataUrl(dataUrl, maxDimension = 1400, quality = 0.84) {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        let w = img.naturalWidth || img.width;
+        let h = img.naturalHeight || img.height;
+        if (!w || !h) {
+          resolve({ dataUrl, mimeType: "image/jpeg", ext: "jpg" });
+          return;
+        }
+        if (w > maxDimension || h > maxDimension) {
+          if (w >= h) {
+            h = Math.round((h * maxDimension) / w);
+            w = maxDimension;
+          } else {
+            w = Math.round((w * maxDimension) / h);
+            h = maxDimension;
+          }
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        const compressed = canvas.toDataURL("image/jpeg", quality);
+        resolve({ dataUrl: compressed, mimeType: "image/jpeg", ext: "jpg" });
+      } catch (e) {
+        resolve({ dataUrl, mimeType: "image/png", ext: "png" });
+      }
+    };
+    img.onerror = () => resolve({ dataUrl, mimeType: "image/png", ext: "png" });
+    img.src = dataUrl;
+  });
+}
+
 async function uploadImageToDriveEndpoint(actionName, file, dataUrl, statusCallback) {
-  if (!API_URL || !adminSession) {
-    return dataUrl;
+  if (!adminSession) return null;
+  const maxDim = actionName === "uploadRpePhoto" ? 480 : 1400;
+  const compressed = await compressImageDataUrl(dataUrl, maxDim, 0.84);
+  if (!API_URL) {
+    return compressed.dataUrl;
   }
   if (statusCallback) statusCallback("⏳ Envoi de l'image vers Google Drive...");
-  const base64Data = dataUrl.split(",")[1];
-  const res = await fetch(API_URL, {
-    method: "POST",
-    body: JSON.stringify({
-      action: actionName,
-      identifiant: adminSession.identifiant,
-      motDePasse: adminSession.motDePasse,
-      fileName: actionName + "_" + Date.now() + ".png",
-      mimeType: file.type || "image/png",
-      base64Data
-    })
-  });
-  const json = await res.json();
-  if (json.status === "success") {
-    return json.imageUrl;
+  try {
+    const base64Data = compressed.dataUrl.split(",")[1];
+    const res = await fetch(API_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: actionName,
+        identifiant: adminSession.identifiant,
+        motDePasse: adminSession.motDePasse,
+        fileName: actionName + "_" + Date.now() + "." + compressed.ext,
+        mimeType: compressed.mimeType || (file && file.type) || "image/jpeg",
+        base64Data
+      })
+    });
+    const json = await res.json();
+    if (json.status === "success") {
+      return json.imageUrl;
+    }
+    alert("❌ " + (json.message || "Erreur lors de l'envoi de l'image."));
+    return null;
+  } catch (err) {
+    alert("❌ Erreur de connexion lors de l'envoi de l'image vers Google Drive.");
+    return null;
   }
-  alert("❌ " + (json.message || "Erreur lors de l'envoi de l'image."));
-  return null;
 }
 
 function handleRpePhotoFileSelect(e) {
@@ -708,6 +812,8 @@ async function submitEquipeQuickForm(e) {
     } else {
       alert("❌ " + json.message);
     }
+  } catch (err) {
+    alert("❌ Erreur de connexion lors de l'enregistrement du membre.");
   } finally {
     btn.disabled = false;
     btn.textContent = "💾 Enregistrer le membre";
@@ -721,20 +827,26 @@ async function deleteEquipeMember(id) {
     renderAll();
     return;
   }
-  const res = await fetch(API_URL, {
-    method: "POST",
-    body: JSON.stringify({
-      action: "deleteItem",
-      identifiant: adminSession.identifiant,
-      motDePasse: adminSession.motDePasse,
-      table: "RPE",
-      id
-    })
-  });
-  const json = await res.json();
-  if (json.status === "success") {
-    adminDashboardData = json.adminData;
-    if (json.publicData) applyPublicPayload(json.publicData);
+  try {
+    const res = await fetch(API_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "deleteItem",
+        identifiant: adminSession.identifiant,
+        motDePasse: adminSession.motDePasse,
+        table: "RPE",
+        id
+      })
+    });
+    const json = await res.json();
+    if (json.status === "success") {
+      adminDashboardData = json.adminData;
+      if (json.publicData) applyPublicPayload(json.publicData);
+    } else {
+      alert("❌ " + (json.message || "Impossible de supprimer ce membre."));
+    }
+  } catch (err) {
+    alert("❌ Erreur de connexion lors de la suppression.");
   }
 }
 
@@ -743,13 +855,14 @@ function renderMenuSemaine() {
   const container = document.getElementById("menu-display-container");
   if (!container) return;
   const menu = appData.menuSemaine || {};
+  const menuUrl = safeUrl(menu.imageUrl, true);
 
-  if (menu.imageUrl && menu.imageUrl.trim()) {
+  if (menuUrl) {
     container.innerHTML = `
       <div class="menu-sheet-card">
         ${menu.titre ? `<div class="menu-week-banner">📅 ${escapeHtml(menu.titre)}</div>` : ""}
-        <a href="${escapeAttr(menu.imageUrl)}" target="_blank" rel="noopener noreferrer" title="Ouvrir l'image en plein écran">
-          <img src="${escapeAttr(menu.imageUrl)}" alt="Menu de la cantine scolaire" class="menu-poster-img">
+        <a href="${escapeAttr(menuUrl)}" target="_blank" rel="noopener noreferrer" title="Ouvrir l'image en plein écran">
+          <img src="${escapeAttr(menuUrl)}" alt="Menu de la cantine scolaire" class="menu-poster-img" loading="lazy">
         </a>
         <p style="font-size:0.78rem; color:var(--primary-dark); font-weight:700; margin-top:8px;">
           🔍 Touchez l'image pour l'agrandir en plein écran
@@ -773,14 +886,16 @@ function renderMenuSemaine() {
 function toggleMenuEditor(forceState) {
   const box = document.getElementById("menu-rpe-editor");
   const show = forceState !== undefined ? forceState : box.classList.contains("hidden");
+  if (show && !adminSession) return;
   box.classList.toggle("hidden", !show);
   if (show) {
     const menu = appData.menuSemaine || {};
     document.getElementById("menu-titre-input").value = menu.titre || "";
     document.getElementById("menu-image-url-input").value = menu.imageUrl || "";
     const prev = document.getElementById("menu-editor-preview");
-    prev.innerHTML = menu.imageUrl
-      ? `<img src="${escapeAttr(menu.imageUrl)}" alt="Aperçu menu" style="max-width:240px; border-radius:10px; border:1px solid var(--border);">`
+    const safeMenu = safeUrl(menu.imageUrl, true);
+    prev.innerHTML = safeMenu
+      ? `<img src="${escapeAttr(safeMenu)}" alt="Aperçu menu" style="max-width:240px; border-radius:10px; border:1px solid var(--border);">`
       : "";
   }
 }
@@ -791,7 +906,7 @@ function handleMenuFileSelect(e) {
   const reader = new FileReader();
   reader.onload = async ev => {
     const prev = document.getElementById("menu-editor-preview");
-    prev.innerHTML = `<p style="font-size:0.84rem; color:var(--primary-dark); font-weight:700;">⏳ Envoi du menu vers Google Drive...</p>`;
+    prev.innerHTML = `<p style="font-size:0.84rem; color:var(--primary-dark); font-weight:700;">⏳ Optimisation et envoi du menu vers Google Drive...</p>`;
     const url = await uploadImageToDriveEndpoint("uploadMenuImage", file, ev.target.result);
     if (url) {
       document.getElementById("menu-image-url-input").value = url;
@@ -844,6 +959,8 @@ async function submitMenuSemaine(e) {
     } else {
       alert("❌ " + json.message);
     }
+  } catch (err) {
+    alert("❌ Erreur de connexion lors de la publication du menu.");
   } finally {
     btn.disabled = false;
     btn.textContent = "💾 Publier ce menu";
@@ -937,8 +1054,32 @@ function getVacationForDate(isoStr) {
   return VACANCES_ZONE_C.find(v => isoStr >= v.start && isoStr <= v.end) || null;
 }
 
+function getFrenchHolidaysForYear(year) {
+  const easter = computeEasterDate(year);
+  const easterMon = getLocalTodayIso(addDays(easter, 1));
+  const ascension = getLocalTodayIso(addDays(easter, 39));
+  const pentecostMon = getLocalTodayIso(addDays(easter, 50));
+  return {
+    [`${year}-01-01`]: "Jour de l'An",
+    [easterMon]: "Lundi de Pâques",
+    [`${year}-05-01`]: "Fête du Travail",
+    [`${year}-05-08`]: "Victoire 1945",
+    [ascension]: "Ascension",
+    [pentecostMon]: "Lundi de Pentecôte",
+    [`${year}-07-14`]: "Fête Nationale",
+    [`${year}-08-15`]: "Assomption",
+    [`${year}-11-01`]: "Toussaint",
+    [`${year}-11-11`]: "Armistice 1918",
+    [`${year}-12-25`]: "Jour de Noël"
+  };
+}
+
 function getHolidayForDate(isoStr) {
-  return JOURS_FERIES[isoStr] || null;
+  if (!isoStr || isoStr.length < 10) return null;
+  if (JOURS_FERIES[isoStr]) return JOURS_FERIES[isoStr];
+  const yr = Number(isoStr.slice(0, 4));
+  if (!yr) return null;
+  return getFrenchHolidaysForYear(yr)[isoStr] || null;
 }
 
 function isEventOnDate(ev, isoStr) {
@@ -975,7 +1116,7 @@ function renderCalendarGrid() {
   const firstDayJs = new Date(year, month, 1).getDay();
   const startOffset = (firstDayJs + 6) % 7;
   const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = getLocalTodayIso();
 
   const totalSlots = Math.ceil((startOffset + daysInMonth) / 7) * 7;
   const slots = [];
@@ -1341,15 +1482,28 @@ function setAgendaFilter(filter, btn) {
 
 function renderAgenda() {
   const container = document.getElementById("agenda-list");
-  let list = appData.agenda || [];
+  const todayIso = getLocalTodayIso();
+  let list = (appData.agenda || []).map(normalizeEventRecord);
   if (currentAgendaFilter !== "Tous") {
     list = list.filter(ev => ev.Ecole === currentAgendaFilter);
   }
-  container.innerHTML = list.length ? list.map(ev => `
-    <div class="card event-card-clickable" onclick="openEventBubble('${escapeAttr(ev.ID)}')">
+  list.sort((a, b) => {
+    const aPast = (a.Date_Fin || a.Date || "") < todayIso;
+    const bPast = (b.Date_Fin || b.Date || "") < todayIso;
+    if (aPast !== bPast) return aPast ? 1 : -1;
+    if (!aPast) return String(a.Date + " " + (a.Heure || "")).localeCompare(String(b.Date + " " + (b.Heure || "")));
+    return String(b.Date + " " + (b.Heure || "")).localeCompare(String(a.Date + " " + (a.Heure || "")));
+  });
+  container.innerHTML = list.length ? list.map(ev => {
+    const isPast = (ev.Date_Fin || ev.Date || "") < todayIso;
+    return `
+    <div class="card event-card-clickable" style="${isPast ? "opacity:0.76;" : ""}" onclick="openEventBubble('${escapeAttr(ev.ID)}')">
       <div class="card-header">
         <span class="card-title">${escapeHtml(ev.Titre)}</span>
-        ${getEcoleBadge(ev.Ecole)}
+        <div style="display:flex; gap:5px; align-items:center; flex-wrap:wrap;">
+          ${isPast ? `<span class="badge badge-past">Passé</span>` : ""}
+          ${getEcoleBadge(ev.Ecole)}
+        </div>
       </div>
       <p style="font-size:0.88rem; font-weight:600; color:var(--primary-dark); margin-bottom:6px;">
         📆 ${escapeHtml(formatEventDateTimeLine(ev))} • 📍 ${escapeHtml(ev.Lieu)}
@@ -1364,7 +1518,8 @@ function renderAgenda() {
         <span>🔍 Cliquer pour ouvrir le détail${adminSession ? " / Modifier / Supprimer" : ""}</span>
       </div>
     </div>
-  `).join("") : `<div class="card"><p>Aucun événement trouvé pour ce filtre.</p></div>`;
+  `;
+  }).join("") : `<div class="card"><p>Aucun événement trouvé pour ce filtre.</p></div>`;
 }
 
 function openEventBubble(eventId, startInEditMode = false) {
@@ -1536,6 +1691,8 @@ async function submitEventBubbleEdit(e, eventId) {
     } else {
       alert("❌ " + json.message);
     }
+  } catch (err) {
+    alert("❌ Erreur de connexion lors de la modification de l'événement.");
   } finally {
     if (btn) {
       btn.disabled = false;
@@ -1574,7 +1731,11 @@ async function deleteEventFromBubble(eventId) {
       adminDashboardData = json.adminData;
       closeEventBubble();
       if (json.publicData) applyPublicPayload(json.publicData);
+    } else {
+      alert("❌ " + (json.message || "Impossible de supprimer l'événement."));
     }
+  } catch (err) {
+    alert("❌ Erreur de connexion lors de la suppression de l'événement.");
   } finally {
     if (btn) {
       btn.disabled = false;
@@ -1593,17 +1754,24 @@ function setPreventionTheme(theme, btn) {
 
 function renderPreventionFilterBar() {
   const bar = document.getElementById("prevention-filter-bar");
-  if (!bar) return;
   const themes = Array.from(new Set((appData.prevention || []).map(p => String(p.Theme || "").trim()).filter(Boolean)));
   if (currentPrevTheme !== "Tous" && !themes.includes(currentPrevTheme)) {
     currentPrevTheme = "Tous";
   }
-  bar.innerHTML = `
-    <button type="button" class="chip ${currentPrevTheme === "Tous" ? "active" : ""}" onclick="setPreventionTheme('Tous', this)">Tous thèmes</button>
-    ${themes.map(th => `
-      <button type="button" class="chip ${currentPrevTheme === th ? "active" : ""}" onclick="setPreventionTheme('${escapeAttr(th)}', this)">${escapeHtml(th)}</button>
-    `).join("")}
-  `;
+  if (bar) {
+    bar.innerHTML = `
+      <button type="button" class="chip ${currentPrevTheme === "Tous" ? "active" : ""}" onclick="setPreventionTheme('Tous', this)">Tous thèmes</button>
+      ${themes.map(th => `
+        <button type="button" class="chip ${currentPrevTheme === th ? "active" : ""}" onclick="setPreventionTheme('${escapeAttr(th)}', this)">${escapeHtml(th)}</button>
+      `).join("")}
+    `;
+  }
+  const datalist = document.getElementById("prev-themes-datalist");
+  if (datalist) {
+    const defaults = ["Mon corps m'appartient", "Mes émotions", "Le respect des autres", "Je peux demander de l'aide", "Harcèlement", "Écrans & Numérique", "Sommeil & Santé", "Émotions & Bien-être"];
+    const merged = Array.from(new Set([...themes, ...defaults]));
+    datalist.innerHTML = merged.map(th => `<option value="${escapeAttr(th)}"></option>`).join("");
+  }
 }
 
 function renderPrevention() {
@@ -1627,10 +1795,28 @@ function renderPrevention() {
         </div>
         <p style="font-size:0.78rem; font-weight:700; color:var(--primary-dark); margin-bottom:6px;">🎯 Niveau : ${escapeHtml(p.Niveau || "Tous niveaux")}</p>
         <p style="font-size:0.89rem; color:var(--text);">${escapeHtml(excerpt)}</p>
-        <div class="prev-card-footer-hint">🔍 Cliquer pour ouvrir la fiche complète & les ressources</div>
+        <div class="prev-card-footer-hint">🔍 Cliquer pour ouvrir la fiche complète & les ressources${adminSession ? " / Modifier / Supprimer" : ""}</div>
       </div>
     `;
   }).join("") : `<div class="card"><p>Aucune fiche prévention dans ce thème.</p></div>`;
+}
+
+function trackPreventionConsultation() {
+  if (!API_URL || adminSession) return;
+  fetch(API_URL, {
+    method: "POST",
+    body: JSON.stringify({ action: "trackPreventionView" })
+  }).catch(() => {});
+}
+
+function formatResourceTextOrLink(rawVal) {
+  const txt = String(rawVal || "").trim();
+  if (!txt) return "";
+  const url = safeUrl(txt, false);
+  if (url) {
+    return `<a href="${escapeAttr(url)}" target="_blank" rel="noopener noreferrer" class="link-btn" style="text-decoration:underline;">${escapeHtml(url)}</a>`;
+  }
+  return escapeHtml(txt);
 }
 
 function openPreventionBubble(id) {
@@ -1638,12 +1824,14 @@ function openPreventionBubble(id) {
   const p = pool.find(item => String(item.ID).trim() === String(id).trim());
   if (!p) return;
 
-  const images = String(p.Images_Drive || "").split(",").map(s => s.trim()).filter(Boolean);
-  const attachments = String(p.Pieces_Jointes || "").split(",").map(s => s.trim()).filter(Boolean);
+  trackPreventionConsultation();
+
+  const images = String(p.Images_Drive || "").split(",").map(s => safeUrl(s, true)).filter(Boolean);
+  const attachments = String(p.Pieces_Jointes || "").split(",").map(s => safeUrl(s, false)).filter(Boolean);
 
   const imagesHtml = images.length ? `
     <div style="display:grid; gap:10px; margin:14px 0;">
-      ${images.map(url => `<img src="${escapeAttr(url)}" alt="Illustration prévention" style="width:100%; border-radius:12px; border:1px solid var(--border);">`).join("")}
+      ${images.map(url => `<img src="${escapeAttr(url)}" alt="Illustration prévention" loading="lazy" style="width:100%; border-radius:12px; border:1px solid var(--border);">`).join("")}
     </div>
   ` : "";
 
@@ -1665,15 +1853,35 @@ function openPreventionBubble(id) {
     ${imagesHtml}
     ${p.Ressource_Livre_Lien ? `
       <div style="margin-top:14px; background:var(--primary-light); padding:10px 12px; border-radius:10px; font-size:0.86rem;">
-        📚 <strong>Ressource recommandée :</strong> ${escapeHtml(p.Ressource_Livre_Lien)}
+        📚 <strong>Ressource recommandée :</strong> ${formatResourceTextOrLink(p.Ressource_Livre_Lien)}
       </div>
     ` : ""}
     ${attachHtml}
+    ${adminSession ? `
+      <div class="admin-actions" style="margin-top:16px; padding-top:12px; border-top:1px solid var(--border);">
+        <button type="button" class="btn-edit" onclick="editPreventionFromBubble('${escapeAttr(p.ID)}')">✏️ Modifier cette fiche</button>
+        <button type="button" class="btn-del" onclick="deletePreventionFromBubble('${escapeAttr(p.ID)}')">🗑️ Supprimer</button>
+      </div>
+    ` : ""}
   `;
 
   const backdrop = document.getElementById("prev-modal-backdrop");
   backdrop.classList.add("open");
   document.body.style.overflow = "hidden";
+}
+
+function editPreventionFromBubble(id) {
+  if (!adminSession) return;
+  closePreventionBubble();
+  navigateTo("admin");
+  selectAdminTabByName("Prevention");
+  openAdminItemForm("Prevention", id);
+}
+
+async function deletePreventionFromBubble(id) {
+  if (!adminSession) return;
+  closePreventionBubble();
+  await adminDeleteItem("Prevention", id);
 }
 
 function closePreventionBubble() {
@@ -1691,6 +1899,7 @@ function handlePrevBackdropClick(e) {
 function togglePrevQuickAdd(force) {
   const box = document.getElementById("prev-quick-add-box");
   const show = force !== undefined ? force : box.classList.contains("hidden");
+  if (show && !adminSession) return;
   box.classList.toggle("hidden", !show);
   if (show) {
     uploadedPrevImages = [];
@@ -1728,9 +1937,14 @@ async function submitPrevQuickForm(e) {
     const json = await res.json();
     if (json.status === "success") {
       adminDashboardData = json.adminData;
+      e.target.reset();
       togglePrevQuickAdd(false);
       if (json.publicData) applyPublicPayload(json.publicData);
+    } else {
+      alert("❌ " + (json.message || "Erreur lors de la publication de la fiche."));
     }
+  } catch (err) {
+    alert("❌ Erreur de connexion lors de la publication de la fiche.");
   } finally {
     btn.disabled = false;
     btn.textContent = "💾 Publier la fiche";
@@ -1763,6 +1977,8 @@ async function submitPublicQuestion(e) {
     } else {
       alert("❌ " + json.message);
     }
+  } catch (err) {
+    alert("❌ Impossible d'envoyer votre question pour le moment. Vérifiez votre connexion et réessayez.");
   } finally {
     btn.disabled = false;
     btn.textContent = "Envoyer ma question aux RPE";
@@ -1771,35 +1987,95 @@ async function submitPublicQuestion(e) {
 
 function renderEchanges() {
   const faqEl = document.getElementById("faq-list");
-  const faqs = appData.faq || [];
-  faqEl.innerHTML = faqs.length ? faqs.map(f => `
-    <div class="card">
-      <div class="card-header">
-        <span class="card-title">❓ ${escapeHtml(f.Question)}</span>
-        <span class="badge badge-both">${escapeHtml(f.Categorie || "Info")}</span>
+  if (isLoadingPublicData && !hasLoadedLiveData) {
+    faqEl.innerHTML = `<div class="card"><p style="color:var(--text-muted);">⏳ Chargement de la FAQ...</p></div>`;
+  } else {
+    const faqs = appData.faq || [];
+    faqEl.innerHTML = faqs.length ? faqs.map(f => {
+      const linkUrl = safeUrl(f.Ressource_Lien, false);
+      return `
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">❓ ${escapeHtml(f.Question)}</span>
+          <span class="badge badge-both">${escapeHtml(f.Categorie || "Info")}</span>
+        </div>
+        <p style="font-size:0.9rem; white-space:pre-line;">${escapeHtml(f.Reponse)}</p>
+        ${linkUrl ? `<p style="margin-top:8px;"><a href="${escapeAttr(linkUrl)}" target="_blank" rel="noopener noreferrer" class="link-btn">🔗 Lien utile →</a></p>` : ""}
       </div>
-      <p style="font-size:0.9rem; white-space:pre-line;">${escapeHtml(f.Reponse)}</p>
-      ${f.Ressource_Lien ? `<p style="margin-top:8px;"><a href="${escapeAttr(f.Ressource_Lien)}" target="_blank" rel="noopener noreferrer" class="link-btn">🔗 Lien utile →</a></p>` : ""}
-    </div>
-  `).join("") : `<div class="card"><p>Aucune question publiée dans la FAQ pour le moment.</p></div>`;
+    `;
+    }).join("") : `<div class="card"><p>Aucune question publiée dans la FAQ pour le moment.</p></div>`;
+  }
 
   const ecolesEl = document.getElementById("ecoles-list");
-  const ecoles = appData.ecoles || [];
-  ecolesEl.innerHTML = ecoles.map(ec => `
-    <div class="card">
-      <h4 style="color:var(--primary-dark); margin-bottom:6px;">🏫 ${escapeHtml(ec.Etablissement)}</h4>
-      <p style="font-size:0.86rem;">📍 ${escapeHtml(ec.Adresse)} • 📞 ${escapeHtml(ec.Telephone)}</p>
-      <p style="font-size:0.86rem; margin-top:4px;">🕒 ${escapeHtml(ec.Horaires)}</p>
-      ${ec.Infos_Utiles ? `<p style="font-size:0.84rem; color:var(--text-muted); margin-top:4px;">ℹ️ ${escapeHtml(ec.Infos_Utiles)}</p>` : ""}
-    </div>
-  `).join("");
+  if (isLoadingPublicData && !hasLoadedLiveData) {
+    ecolesEl.innerHTML = `<div class="card"><p style="color:var(--text-muted);">⏳ Chargement des contacts utiles...</p></div>`;
+  } else {
+    const ecoles = appData.ecoles || [];
+    ecolesEl.innerHTML = ecoles.map(ec => {
+      const mailClean = String(ec.Email || "").trim();
+      const mailHref = mailClean && mailClean.includes("@") ? safeUrl("mailto:" + mailClean, false) : "";
+      return `
+      <div class="card">
+        <h4 style="color:var(--primary-dark); margin-bottom:6px;">🏫 ${escapeHtml(ec.Etablissement)}</h4>
+        <p style="font-size:0.86rem;">📍 ${escapeHtml(ec.Adresse)}${ec.Telephone ? ` • 📞 ${escapeHtml(ec.Telephone)}` : ""}</p>
+        ${mailHref ? `<p style="font-size:0.86rem; margin-top:4px;">✉️ <a href="${escapeAttr(mailHref)}" class="link-btn">${escapeHtml(mailClean)}</a></p>` : ""}
+        ${ec.Horaires ? `<p style="font-size:0.86rem; margin-top:4px;">🕒 ${escapeHtml(ec.Horaires)}</p>` : ""}
+        ${ec.Infos_Utiles ? `<p style="font-size:0.84rem; color:var(--text-muted); margin-top:4px;">ℹ️ ${escapeHtml(ec.Infos_Utiles)}</p>` : ""}
+        ${ec.Contacts_Institutionnels ? `<p style="font-size:0.83rem; color:var(--primary-dark); margin-top:5px;">🏛️ ${escapeHtml(ec.Contacts_Institutionnels)}</p>` : ""}
+      </div>
+    `;
+    }).join("");
+  }
 }
 
 // ================= 7. ADMINISTRATION RPE =================
+function selectAdminTabByName(tabName) {
+  currentAdminTab = tabName;
+  const bar = document.getElementById("admin-tabs-bar");
+  if (bar) {
+    bar.querySelectorAll(".chip").forEach(btn => {
+      const onclickStr = btn.getAttribute("onclick") || "";
+      btn.classList.toggle("active", onclickStr.includes(`'${tabName}'`));
+    });
+  }
+  renderAdminTab(tabName);
+}
+
+function renderAdminStats() {
+  const bar = document.getElementById("admin-stats-bar");
+  if (!bar) return;
+  if (!adminSession || !adminDashboardData || !Array.isArray(adminDashboardData.stats)) {
+    bar.innerHTML = "";
+    return;
+  }
+  const findStat = (cle) => {
+    const row = adminDashboardData.stats.find(s => String(s.Cle || "").trim() === cle);
+    return row && row.Valeur !== "" && row.Valeur !== undefined ? row.Valeur : "0";
+  };
+  const visites = findStat("Visites_Totales");
+  const questions = findStat("Questions_Recues");
+  const prevViews = findStat("Consultations_Prevention");
+  bar.innerHTML = `
+    <div class="admin-stat-pill">
+      <div class="admin-stat-val">👀 ${escapeHtml(visites)}</div>
+      <div class="admin-stat-lbl">Visites totales</div>
+    </div>
+    <div class="admin-stat-pill">
+      <div class="admin-stat-val">💬 ${escapeHtml(questions)}</div>
+      <div class="admin-stat-lbl">Questions reçues</div>
+    </div>
+    <div class="admin-stat-pill">
+      <div class="admin-stat-val">💛 ${escapeHtml(prevViews)}</div>
+      <div class="admin-stat-lbl">Lectures prévention</div>
+    </div>
+  `;
+}
+
 function openAdminGate() {
   if (adminSession) {
     navigateTo("admin");
-    renderAdminTab(currentAdminTab);
+    renderAdminStats();
+    selectAdminTabByName(currentAdminTab || "questions");
     return;
   }
   document.getElementById("admin-login-backdrop").classList.add("open");
@@ -1827,13 +2103,15 @@ async function submitAdminLogin(e) {
         faq: appData.faq,
         questions: [],
         ecoles: appData.ecoles,
-        rpe: appData.rpe
+        rpe: appData.rpe,
+        stats: []
       };
       closeAdminLoginModal();
       document.getElementById("admin-welcome-msg").textContent = `Connecté en tant que ${adminSession.nomAffiche}`;
       renderAll();
+      renderAdminStats();
       navigateTo("admin");
-      renderAdminTab("questions");
+      selectAdminTabByName("questions");
       return;
     }
 
@@ -1849,11 +2127,14 @@ async function submitAdminLogin(e) {
       closeAdminLoginModal();
       document.getElementById("admin-welcome-msg").textContent = `Connecté en tant que ${adminSession.nomAffiche}`;
       renderAll();
+      renderAdminStats();
       navigateTo("admin");
-      renderAdminTab("questions");
+      selectAdminTabByName("questions");
     } else {
       alert("❌ " + json.message);
     }
+  } catch (err) {
+    alert("❌ Erreur de connexion au serveur RPE. Vérifiez votre accès internet et réessayez.");
   } finally {
     btn.disabled = false;
     btn.textContent = "Se connecter";
@@ -1864,11 +2145,13 @@ function logoutAdmin() {
   adminSession = null;
   adminDashboardData = null;
   previewThemeId = null;
+  currentAdminTab = "questions";
   closeHomeActuBox();
   closeEquipeQuickForm();
   toggleMenuEditor(false);
   togglePrevQuickAdd(false);
   toggleEditConseilHome(false);
+  renderAdminStats();
   applyCurrentTheme();
   renderAll();
   if (API_URL) fetchPublicData();
@@ -1876,6 +2159,7 @@ function logoutAdmin() {
 }
 
 function switchAdminTab(tab, btn) {
+  if (!adminSession) return;
   currentAdminTab = tab;
   btn.parentElement.querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
   btn.classList.add("active");
@@ -1908,9 +2192,18 @@ function renderAdminTab(tab) {
             <label>Réponse des RPE</label>
             <textarea name="reponse" class="form-control" rows="2" required>${escapeHtml(q.Reponse_RPE || "")}</textarea>
           </div>
-          <label style="font-size:0.82rem; display:flex; align-items:center; gap:6px; margin-bottom:8px;">
-            <input type="checkbox" name="publierFAQ" checked> Publier cette question/réponse dans la FAQ publique
-          </label>
+          <div class="form-row-2" style="align-items:center; margin-bottom:8px;">
+            <label style="font-size:0.82rem; display:flex; align-items:center; gap:6px; margin-bottom:0;">
+              <input type="checkbox" name="publierFAQ" checked> Publier dans la FAQ publique
+            </label>
+            <select name="categorieFAQ" class="form-control" style="padding:6px 10px; font-size:0.82rem;">
+              <option value="Vie scolaire">Catégorie FAQ : Vie scolaire</option>
+              <option value="Cantine / Périscolaire">Catégorie FAQ : Cantine / Périscolaire</option>
+              <option value="Rôle des RPE">Catégorie FAQ : Rôle des RPE</option>
+              <option value="Événements AIPE">Catégorie FAQ : Événements AIPE</option>
+              <option value="Info">Catégorie FAQ : Info</option>
+            </select>
+          </div>
           <div class="admin-actions">
             <button type="submit" class="btn-primary">💾 Enregistrer la réponse</button>
             <button type="button" class="btn-del" onclick="adminDeleteItem('Boite_Questions', '${escapeAttr(q.ID)}')">🗑️ Supprimer</button>
@@ -1947,7 +2240,9 @@ function renderAdminTab(tab) {
 }
 
 function openAdminItemForm(table, id) {
+  if (!adminSession || !adminDashboardData) return;
   const slot = document.getElementById("admin-item-editor-slot");
+  if (!slot) return;
   const list = adminDashboardData[table.toLowerCase()] || [];
   const item = id ? list.find(x => String(x.ID) === String(id)) : {};
 
@@ -1984,11 +2279,13 @@ function openAdminItemForm(table, id) {
     fieldsHtml = `
       <div class="form-group"><label>Titre de la fiche *</label><input name="Titre_Fiche" class="form-control" value="${escapeHtml(item.Titre_Fiche || "")}" required></div>
       <div class="form-row-2">
-        <div class="form-group"><label>Thème</label><input name="Theme" class="form-control" value="${escapeHtml(item.Theme || "Harcèlement")}"></div>
+        <div class="form-group"><label>Thème</label><input name="Theme" list="prev-themes-datalist" class="form-control" value="${escapeHtml(item.Theme || "Mes émotions")}"></div>
         <div class="form-group"><label>Niveau</label><input name="Niveau" class="form-control" value="${escapeHtml(item.Niveau || "Tous niveaux")}"></div>
       </div>
       <div class="form-group"><label>Contenu *</label><textarea name="Contenu_Adulte_Enfant" class="form-control" rows="4" required>${escapeHtml(item.Contenu_Adulte_Enfant || "")}</textarea></div>
       <div class="form-group"><label>Ressource / Lien</label><input name="Ressource_Livre_Lien" class="form-control" value="${escapeHtml(item.Ressource_Livre_Lien || "")}"></div>
+      <div class="form-group"><label>Images Drive (URLs séparées par des virgules)</label><input name="Images_Drive" class="form-control" value="${escapeHtml(item.Images_Drive || "")}"></div>
+      <div class="form-group"><label>Pièces jointes (liens PDF / Drive séparés par des virgules)</label><input name="Pieces_Jointes" class="form-control" value="${escapeHtml(item.Pieces_Jointes || "")}"></div>
     `;
   } else if (table === "FAQ") {
     fieldsHtml = `
@@ -2001,15 +2298,22 @@ function openAdminItemForm(table, id) {
     fieldsHtml = `
       <div class="form-group"><label>Établissement *</label><input name="Etablissement" class="form-control" value="${escapeHtml(item.Etablissement || "")}" required></div>
       <div class="form-group"><label>Adresse</label><input name="Adresse" class="form-control" value="${escapeHtml(item.Adresse || "")}"></div>
-      <div class="form-group"><label>Téléphone</label><input name="Telephone" class="form-control" value="${escapeHtml(item.Telephone || "")}"></div>
+      <div class="form-row-2">
+        <div class="form-group"><label>Téléphone</label><input name="Telephone" class="form-control" value="${escapeHtml(item.Telephone || "")}"></div>
+        <div class="form-group"><label>Email de l'établissement</label><input type="email" name="Email" class="form-control" value="${escapeHtml(item.Email || "")}"></div>
+      </div>
       <div class="form-group"><label>Horaires</label><input name="Horaires" class="form-control" value="${escapeHtml(item.Horaires || "")}"></div>
       <div class="form-group"><label>Infos utiles</label><textarea name="Infos_Utiles" class="form-control" rows="2">${escapeHtml(item.Infos_Utiles || "")}</textarea></div>
+      <div class="form-group"><label>Contacts institutionnels (optionnel)</label><input name="Contacts_Institutionnels" class="form-control" value="${escapeHtml(item.Contacts_Institutionnels || "")}"></div>
     `;
   } else if (table === "RPE") {
     fieldsHtml = `
       <div class="form-group"><label>Prénom & Nom *</label><input name="Prenom_Nom" class="form-control" value="${escapeHtml(item.Prenom_Nom || "")}" required></div>
       <div class="form-group"><label>Rôle *</label><input name="Role" class="form-control" value="${escapeHtml(item.Role || "Parent élu")}" required></div>
-      <div class="form-group"><label>École</label><input name="Ecole_Rattachement" class="form-control" value="${escapeHtml(item.Ecole_Rattachement || "Maternelle & Élémentaire")}"></div>
+      <div class="form-row-2">
+        <div class="form-group"><label>École</label><input name="Ecole_Rattachement" class="form-control" value="${escapeHtml(item.Ecole_Rattachement || "Maternelle & Élémentaire")}"></div>
+        <div class="form-group"><label>Email interne (masqué côté parents)</label><input type="email" name="Contact_Email" class="form-control" value="${escapeHtml(item.Contact_Email || "")}"></div>
+      </div>
       <div class="form-group"><label>Présentation (optionnel)</label><textarea name="Presentation" class="form-control" rows="2">${escapeHtml(item.Presentation || "")}</textarea></div>
       <div class="form-group"><label>Missions (optionnel)</label><input name="Missions_Projets" class="form-control" value="${escapeHtml(item.Missions_Projets || "")}"></div>
       <div class="form-group"><label>URL Photo d'identité (ou utilisez l'ajout rapide dans l'onglet L'équipe)</label><input name="Photo_Url" class="form-control" value="${escapeHtml(item.Photo_Url || "")}"></div>
@@ -2028,10 +2332,12 @@ function openAdminItemForm(table, id) {
       </form>
     </div>
   `;
+  slot.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 async function adminSaveItem(e, table, id) {
   e.preventDefault();
+  if (!adminSession) return;
   const submitBtn = e.target.querySelector('button[type="submit"]');
   if (submitBtn && submitBtn.disabled) return;
   if (submitBtn) {
@@ -2065,11 +2371,14 @@ async function adminSaveItem(e, table, id) {
     const json = await res.json();
     if (json.status === "success") {
       adminDashboardData = json.adminData;
+      renderAdminStats();
       if (json.publicData) applyPublicPayload(json.publicData);
       renderAdminTab(table);
     } else {
       alert("❌ " + json.message);
     }
+  } catch (err) {
+    alert("❌ Erreur de connexion lors de l'enregistrement.");
   } finally {
     if (submitBtn) {
       submitBtn.disabled = false;
@@ -2079,54 +2388,84 @@ async function adminSaveItem(e, table, id) {
 }
 
 async function adminDeleteItem(table, id) {
-  if (!confirm("Confirmer la suppression définitive ?")) return;
+  if (!adminSession || !confirm("Confirmer la suppression définitive ?")) return;
   if (!API_URL) {
     syncLocalDemoAfterChange(table, "delete", id, null);
     renderAdminTab(currentAdminTab);
     renderAll();
     return;
   }
-  const res = await fetch(API_URL, {
-    method: "POST",
-    body: JSON.stringify({
-      action: "deleteItem",
-      identifiant: adminSession.identifiant,
-      motDePasse: adminSession.motDePasse,
-      table,
-      id
-    })
-  });
-  const json = await res.json();
-  if (json.status === "success") {
-    adminDashboardData = json.adminData;
-    if (json.publicData) applyPublicPayload(json.publicData);
-    renderAdminTab(currentAdminTab);
+  try {
+    const res = await fetch(API_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "deleteItem",
+        identifiant: adminSession.identifiant,
+        motDePasse: adminSession.motDePasse,
+        table,
+        id
+      })
+    });
+    const json = await res.json();
+    if (json.status === "success") {
+      adminDashboardData = json.adminData;
+      renderAdminStats();
+      if (json.publicData) applyPublicPayload(json.publicData);
+      renderAdminTab(currentAdminTab);
+    } else {
+      alert("❌ " + (json.message || "Impossible de supprimer cet élément."));
+    }
+  } catch (err) {
+    alert("❌ Erreur de connexion lors de la suppression.");
   }
 }
 
 async function submitAdminAnswer(e, id) {
   e.preventDefault();
+  if (!adminSession) return;
+  const submitBtn = e.target.querySelector('button[type="submit"]');
+  if (submitBtn && submitBtn.disabled) return;
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = "⏳ Enregistrement...";
+  }
   const fd = new FormData(e.target);
   const reponse = fd.get("reponse");
   const publierFAQ = fd.get("publierFAQ") === "on";
-  if (!API_URL) return;
-  const res = await fetch(API_URL, {
-    method: "POST",
-    body: JSON.stringify({
-      action: "answerQuestion",
-      identifiant: adminSession.identifiant,
-      motDePasse: adminSession.motDePasse,
-      id,
-      reponse,
-      publierFAQ,
-      categorieFAQ: "Vie scolaire"
-    })
-  });
-  const json = await res.json();
-  if (json.status === "success") {
-    adminDashboardData = json.adminData;
-    if (json.publicData) applyPublicPayload(json.publicData);
-    renderAdminTab("questions");
+  const categorieFAQ = fd.get("categorieFAQ") || "Vie scolaire";
+  try {
+    if (!API_URL) {
+      alert("✅ Réponse enregistrée (mode démo local).");
+      return;
+    }
+    const res = await fetch(API_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "answerQuestion",
+        identifiant: adminSession.identifiant,
+        motDePasse: adminSession.motDePasse,
+        id,
+        reponse,
+        publierFAQ,
+        categorieFAQ
+      })
+    });
+    const json = await res.json();
+    if (json.status === "success") {
+      adminDashboardData = json.adminData;
+      renderAdminStats();
+      if (json.publicData) applyPublicPayload(json.publicData);
+      renderAdminTab("questions");
+    } else {
+      alert("❌ " + (json.message || "Impossible d'enregistrer la réponse."));
+    }
+  } catch (err) {
+    alert("❌ Erreur de connexion lors de l'enregistrement de la réponse.");
+  } finally {
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = "💾 Enregistrer la réponse";
+    }
   }
 }
 

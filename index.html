@@ -25,7 +25,7 @@
   <header class="app-header">
     <div class="header-inner">
       <div class="brand-box" onclick="navigateTo('accueil')" style="cursor:pointer;">
-        <img src="logo-aipe.png" alt="Logo AIPE Ferrières-en-Brie" class="brand-logo">
+        <img src="icon-192.png" alt="Logo AIPE Ferrières-en-Brie" class="brand-logo" width="46" height="46">
         <div class="brand-text">
           <h1>AIPE Ferrières-en-Brie</h1>
           <p>Groupe scolaire de la Taffarette</p>
@@ -119,7 +119,7 @@
     <section id="sec-aipe" class="page-section">
       <div class="aipe-hero-card">
         <div class="aipe-hero-top">
-          <img src="logo-aipe.png" alt="Logo AIPE" class="aipe-hero-logo">
+          <img src="icon-192.png" alt="Logo AIPE" class="aipe-hero-logo" width="68" height="68" loading="lazy">
           <div>
             <span class="aipe-since-badge">Ancrée dans la vie du village depuis 1989</span>
             <h2>Qui sommes-nous ?</h2>
@@ -440,12 +440,17 @@
           <div class="form-row-2">
             <div class="form-group">
               <label>Thème *</label>
-              <select name="Theme" class="form-control" required>
-                <option value="Harcèlement">Harcèlement</option>
-                <option value="Écrans & Numérique">Écrans & Numérique</option>
-                <option value="Sommeil & Santé">Sommeil & Santé</option>
-                <option value="Émotions & Bien-être">Émotions & Bien-être</option>
-              </select>
+              <input type="text" name="Theme" id="prev-quick-theme" list="prev-themes-datalist" class="form-control" required placeholder="Choisissez ou saisissez un thème">
+              <datalist id="prev-themes-datalist">
+                <option value="Mon corps m'appartient"></option>
+                <option value="Mes émotions"></option>
+                <option value="Le respect des autres"></option>
+                <option value="Je peux demander de l'aide"></option>
+                <option value="Harcèlement"></option>
+                <option value="Écrans & Numérique"></option>
+                <option value="Sommeil & Santé"></option>
+                <option value="Émotions & Bien-être"></option>
+              </datalist>
             </div>
             <div class="form-group">
               <label>Niveau *</label>
@@ -556,7 +561,9 @@
         <h2 class="page-title" style="margin-bottom:0;">🔐 Espace Administration RPE</h2>
         <button type="button" class="btn-del" onclick="logoutAdmin()">Déconnexion</button>
       </div>
-      <p id="admin-welcome-msg" style="font-size:0.88rem; color:var(--primary-dark); font-weight:700; margin-bottom:12px;"></p>
+      <p id="admin-welcome-msg" style="font-size:0.88rem; color:var(--primary-dark); font-weight:700; margin-bottom:10px;"></p>
+
+      <div id="admin-stats-bar" class="admin-stats-bar"></div>
 
       <div class="filter-bar" id="admin-tabs-bar">
         <button type="button" class="chip active" onclick="switchAdminTab('questions', this)">📥 Questions reçues</button>

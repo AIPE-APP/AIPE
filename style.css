@@ -1704,3 +1704,39 @@ body[data-fx="couleurs"] .theme-hero-decor {
     animation: none !important;
   }
 }
+
+
+/* ==================== STATS MINI-KPI (ADMIN RPE UNIQUEMENT) ==================== */
+.admin-stats-bar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.admin-stats-bar:empty {
+  display: none;
+}
+.admin-stat-pill {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  padding: 10px 10px;
+  text-align: center;
+  box-shadow: 0 2px 8px rgba(0, 107, 122, 0.06);
+}
+.admin-stat-val {
+  font-size: 1.15rem;
+  font-weight: 900;
+  color: var(--primary-dark);
+  line-height: 1.2;
+}
+.admin-stat-lbl {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+.badge-past {
+  background: #EEF2F5;
+  color: #5C707A;
+}
