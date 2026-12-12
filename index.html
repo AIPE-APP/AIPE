@@ -42,6 +42,52 @@
 
     <!-- ================= 1. ACCUEIL ================= -->
     <section id="sec-accueil" class="page-section active">
+      <!-- ⚡ Info flash (bannière d'alerte rapide avec expiration auto) -->
+      <div id="flash-info-container"></div>
+      <div id="flash-info-editor" class="card hidden" style="border:2px solid var(--primary); margin-bottom:14px;">
+        <h4 style="margin-bottom:10px; color:var(--primary-dark);">⚡ Configurer l'Info flash de l'Accueil</h4>
+        <form id="flash-info-form" onsubmit="submitFlashInfo(event)">
+          <div class="form-row-2">
+            <div class="form-group">
+              <label>Style de bandeau</label>
+              <select id="flash-type-input" class="form-control">
+                <option value="event">🟠 Événement / Rappel</option>
+                <option value="info">🔵 Info pratique</option>
+                <option value="alerte">🔴 Urgent / Grève / Alerte</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Expire automatiquement le (optionnel)</label>
+              <input type="date" id="flash-expire-input" class="form-control">
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Message flash (court et direct) *</label>
+            <input type="text" id="flash-text-input" class="form-control" required maxlength="220" placeholder="Ex : 🥞 Vente de crêpes vendredi dès 16h sur le parvis !">
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="submit" id="flash-submit-btn" class="btn-primary">💾 Publier l'info flash</button>
+            <button type="button" class="btn-del" onclick="clearFlashInfo()">🗑️ Retirer le bandeau</button>
+            <button type="button" class="chip" onclick="toggleFlashInfoEditor(false)">Annuler</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- 📲 Aide discrète à l'installation sur téléphone (PWA) -->
+      <div id="pwa-install-banner" class="pwa-install-banner hidden">
+        <div class="pwa-banner-left">
+          <span class="pwa-banner-icon" aria-hidden="true">📲</span>
+          <div>
+            <div class="pwa-banner-title">Installer l'appli AIPE sur votre téléphone</div>
+            <div class="pwa-banner-sub">Accès direct en 1 clic au menu, à l'agenda et aux comptes rendus.</div>
+          </div>
+        </div>
+        <div class="pwa-banner-actions">
+          <button type="button" class="pwa-banner-cta" onclick="triggerPwaInstallOrGuide()">Installer</button>
+          <button type="button" class="pwa-banner-close" onclick="dismissPwaBanner()" aria-label="Masquer">×</button>
+        </div>
+      </div>
+
       <div class="hero-card">
         <div id="theme-hero-decor" class="theme-hero-decor" aria-hidden="true"></div>
         <button type="button" id="theme-april-fish" class="theme-april-fish hidden" onclick="triggerAprilFishJoke()" aria-label="Poisson d'avril surprise" title="Touche-moi !">🐟</button>
@@ -54,6 +100,27 @@
           <button type="button" class="btn-hero-outline" onclick="navigateTo('menu')">🍽️ Menu de la semaine</button>
           <a href="https://www.helloasso.com/associations/liste-independante-de-parents-d-eleves-de-primaire-et-maternelle-de-ferrieres-en-brie/adhesions/bulletin-d-adhesion" target="_blank" rel="noopener noreferrer" class="btn-hero-secondary">💗 Adhérer en ligne</a>
         </div>
+      </div>
+
+      <!-- Accès rapides Docs & CR + Sondages éclairs (zéro onglet ajouté en bas) -->
+      <div class="home-quick-duo">
+        <button type="button" class="quick-duo-card quick-duo-cyan" onclick="navigateTo('documents')">
+          <div class="quick-duo-top">
+            <span class="quick-duo-emoji" aria-hidden="true">📄</span>
+            <span id="badge-home-docs" class="quick-duo-pill cyan">2026-2027</span>
+          </div>
+          <div class="quick-duo-title">Docs & CR</div>
+          <div class="quick-duo-sub">Comptes rendus CE & documents utiles</div>
+        </button>
+
+        <button type="button" class="quick-duo-card quick-duo-orange" onclick="navigateTo('sondages')">
+          <div class="quick-duo-top">
+            <span class="quick-duo-emoji" aria-hidden="true">📊</span>
+            <span id="badge-home-polls" class="quick-duo-pill orange">En cours</span>
+          </div>
+          <div class="quick-duo-title">Sondages éclairs</div>
+          <div class="quick-duo-sub">Votre avis en 10 s (100 % anonyme)</div>
+        </button>
       </div>
 
       <!-- Conseil Prévention du mois -->
@@ -588,6 +655,18 @@
     <section id="sec-echanges" class="page-section">
       <h2 class="page-title">💬 Échanges, FAQ & Infos Pratiques</h2>
 
+      <!-- Accès rapides Docs & CR + Sondages éclairs depuis Échanges -->
+      <div class="home-quick-duo" style="margin-bottom:14px;">
+        <button type="button" class="quick-duo-card quick-duo-cyan compact" onclick="navigateTo('documents')">
+          <div class="quick-duo-title">📄 Docs & CR <span id="badge-echanges-year" class="quick-duo-inline-year">2026-2027</span> →</div>
+          <div class="quick-duo-sub">Comptes rendus CE & règlements</div>
+        </button>
+        <button type="button" class="quick-duo-card quick-duo-orange compact" onclick="navigateTo('sondages')">
+          <div class="quick-duo-title">📊 Sondages éclairs →</div>
+          <div class="quick-duo-sub" id="badge-echanges-polls">Consultations anonymes en cours</div>
+        </button>
+      </div>
+
       <div class="alert-danger-box">
         <strong>⚠️ Information importante :</strong> Cette boîte à questions est destinée uniquement aux questions générales concernant la vie scolaire et les actions des RPE. <strong>Elle ne permet pas de signaler une situation de danger ou de maltraitance.</strong> En cas d'urgence ou d'inquiétude pour un enfant, contactez immédiatement :
         <ul class="emergency-list">
@@ -670,6 +749,153 @@
       </div>
     </section>
 
+    <!-- ================= 7B. DOCS & COMPTES RENDUS (PAGE INTERNE) ================= -->
+    <section id="sec-documents" class="page-section">
+      <div class="subpage-topbar">
+        <button type="button" class="subpage-back-btn" onclick="navigateTo('accueil')">← Retour Accueil</button>
+        <span id="docs-school-year-badge" class="school-year-badge">📅 Année scolaire 2026-2027</span>
+      </div>
+
+      <div class="section-heading-row" style="margin-bottom:6px;">
+        <h2 class="page-title" style="margin-bottom:0;">📄 Docs & Comptes rendus</h2>
+        <button type="button" id="btn-doc-quick-add" class="btn-edit hidden" onclick="openDocQuickForm(null)">➕ Ajouter un document</button>
+      </div>
+      <p style="font-size:0.86rem; color:var(--text-muted); margin-bottom:12px;">
+        Retrouvez les comptes rendus de Conseils d'école et documents pratiques de l'année scolaire en cours, filtrés par établissement.
+      </p>
+
+      <!-- Formulaire RPE Ajout / Modification Document & PDF -->
+      <div id="doc-quick-box" class="card hidden" style="border:2px solid var(--primary); margin-bottom:14px;">
+        <h4 id="doc-quick-title" style="margin-bottom:10px; color:var(--primary-dark);">➕ Publier un document / compte rendu</h4>
+        <form id="doc-quick-form" onsubmit="submitDocQuickForm(event)">
+          <input type="hidden" id="doc-edit-id" value="">
+          <div class="form-group">
+            <label>Titre du document *</label>
+            <input type="text" id="doc-titre" class="form-control" required placeholder="Ex : Procès-verbal — 2e Conseil d'école Élémentaire">
+          </div>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label>Établissement *</label>
+              <select id="doc-ecole" class="form-control">
+                <option value="Élémentaire">🎒 Élémentaire</option>
+                <option value="Maternelle">🧸 Maternelle</option>
+                <option value="Collège">🎓 Collège</option>
+                <option value="Tous">🏫 Groupe scolaire (Tous)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Catégorie</label>
+              <select id="doc-categorie" class="form-control">
+                <option value="Compte rendu CE">📝 Compte rendu Conseil d'école</option>
+                <option value="Document pratique">📎 Document pratique / Règlement</option>
+                <option value="Fournitures">🎒 Liste de fournitures</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label>Date du document</label>
+              <input type="date" id="doc-date" class="form-control">
+            </div>
+            <div class="form-group">
+              <label>Année scolaire</label>
+              <input type="text" id="doc-annee" class="form-control" placeholder="2026-2027">
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Points clés « L'essentiel en 30 s » (1 point par ligne, optionnel — sans nom d'enfant)</label>
+            <textarea id="doc-resume" class="form-control" rows="4" placeholder="👥 Effectifs : ...&#10;🛡️ Sécurité : ...&#10;🔨 Travaux : ..."></textarea>
+          </div>
+          <div class="form-group">
+            <label>Fichier PDF (importer vers Google Drive ou coller un lien)</label>
+            <div class="paste-drop-zone" style="padding:10px; font-size:0.82rem; margin-bottom:8px;">
+              📎 Importer un fichier PDF depuis votre appareil vers Google Drive :<br>
+              <input type="file" id="doc-file-input" accept="application/pdf,image/*" style="margin-top:6px; font-size:0.8rem;" onchange="handleDocFileSelect(event)">
+              <div id="doc-upload-status" style="font-size:0.78rem; color:var(--primary-dark); font-weight:700; margin-top:4px;"></div>
+            </div>
+            <input type="text" id="doc-url" class="form-control" placeholder="Ou collez directement un lien https://... (Google Drive, mairie...)">
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="submit" id="doc-submit-btn" class="btn-primary">💾 Enregistrer le document</button>
+            <button type="button" class="chip" onclick="closeDocQuickForm()">Annuler</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Filtres par établissement -->
+      <div class="filter-bar" id="docs-filter-bar">
+        <button type="button" class="chip active" onclick="setDocsFilter('Tous', this)">✨ Tous</button>
+        <button type="button" class="chip" onclick="setDocsFilter('Maternelle', this)">🧸 Maternelle</button>
+        <button type="button" class="chip" onclick="setDocsFilter('Élémentaire', this)">🎒 Élémentaire</button>
+        <button type="button" class="chip" onclick="setDocsFilter('Collège', this)">🎓 Collège</button>
+      </div>
+
+      <!-- Option RPE uniquement : afficher les années archivées -->
+      <label id="docs-archive-toggle-wrap" class="hidden" style="display:none; align-items:center; gap:8px; font-size:0.82rem; font-weight:700; color:var(--text-muted); margin-bottom:10px; cursor:pointer;">
+        <input type="checkbox" id="docs-show-archived" onchange="renderDocuments()">
+        Afficher aussi les années scolaires archivées (vue RPE uniquement)
+      </label>
+
+      <div id="docs-list"></div>
+    </section>
+
+    <!-- ================= 7C. SONDAGES ÉCLAIRS (PAGE INTERNE) ================= -->
+    <section id="sec-sondages" class="page-section">
+      <div class="subpage-topbar">
+        <button type="button" class="subpage-back-btn" onclick="navigateTo('accueil')">← Retour Accueil</button>
+        <span class="school-year-badge">🛡️ 100 % anonyme · Sans compte</span>
+      </div>
+
+      <div class="section-heading-row" style="margin-bottom:6px;">
+        <h2 class="page-title" style="margin-bottom:0;">📊 Sondages éclairs</h2>
+        <button type="button" id="btn-poll-quick-add" class="btn-edit hidden" onclick="openPollQuickForm(null)">➕ Nouveau sondage</button>
+      </div>
+      <p style="font-size:0.86rem; color:var(--text-muted); margin-bottom:14px;">
+        Votre avis en 2 clics aide vos représentants de parents à porter la voix des familles lors des commissions et Conseils d'école.
+      </p>
+
+      <!-- Formulaire RPE Création / Modification directe d'un sondage -->
+      <div id="poll-quick-box" class="card hidden" style="border:2px solid var(--accent-orange); margin-bottom:14px;">
+        <h4 id="poll-quick-title" style="margin-bottom:10px; color:#A15004;">✨ Créer un sondage éclair</h4>
+        <form id="poll-quick-form" onsubmit="submitPollQuickForm(event)">
+          <input type="hidden" id="poll-edit-id" value="">
+          <div class="form-group">
+            <label>Question posée aux familles *</label>
+            <input type="text" id="poll-titre" class="form-control" required placeholder="Ex : 🍽️ Préparation de la prochaine commission cantine : ...">
+          </div>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label>Établissement concerné</label>
+              <select id="poll-ecole" class="form-control">
+                <option value="Maternelle & Élémentaire">🏫 Maternelle & Élémentaire</option>
+                <option value="Maternelle">🧸 Maternelle</option>
+                <option value="Élémentaire">🎒 Élémentaire</option>
+                <option value="Collège">🎓 Collège</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Date de clôture (optionnel)</label>
+              <input type="date" id="poll-cloture" class="form-control">
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Choix de réponse (1 choix par ligne, 2 à 6 choix) *</label>
+            <textarea id="poll-options" class="form-control" rows="4" required placeholder="😋 Très satisfait(e)&#10;🙂 Plutôt bien&#10;😕 À améliorer"></textarea>
+          </div>
+          <label style="display:flex; align-items:center; gap:8px; font-size:0.84rem; font-weight:700; margin-bottom:12px; cursor:pointer;">
+            <input type="checkbox" id="poll-allow-comment" checked>
+            Autoriser une remarque libre anonyme (visible uniquement par les RPE)
+          </label>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="submit" id="poll-submit-btn" class="btn-primary">💾 Enregistrer le sondage</button>
+            <button type="button" class="chip" onclick="closePollQuickForm()">Annuler</button>
+          </div>
+        </form>
+      </div>
+
+      <div id="sondages-list"></div>
+    </section>
+
     <!-- ================= 8. ESPACE ADMIN RPE ================= -->
     <section id="sec-admin" class="page-section">
       <div class="section-heading-row">
@@ -689,6 +915,8 @@
         <button type="button" class="chip" onclick="switchAdminTab('Ecoles', this)">🏫 Écoles</button>
         <button type="button" class="chip" onclick="switchAdminTab('RPE', this)">👥 Équipe RPE</button>
         <button type="button" class="chip" onclick="switchAdminTab('themes', this)">🎨 Thèmes</button>
+        <button type="button" class="chip" onclick="switchAdminTab('activite', this)">🕒 Activité</button>
+        <button type="button" class="chip" onclick="switchAdminTab('compte', this)">🔑 Mon compte</button>
       </div>
 
       <div id="admin-tab-content"></div>
@@ -745,6 +973,38 @@
     </div>
     <div id="lightbox-stage" class="lightbox-stage" onclick="if(event.target===this) closeImageLightbox()">
       <img id="lightbox-img" src="" alt="Image agrandie" class="lightbox-img" onclick="toggleLightboxZoom()">
+    </div>
+  </div>
+
+  <!-- Modale Guide d'installation PWA (iPhone Safari / Android Chrome) -->
+  <div id="pwa-guide-backdrop" class="prev-modal-backdrop" onclick="if(event.target===this) closePwaGuideModal()">
+    <div class="prev-modal-bubble" style="max-width:440px;" role="dialog" aria-modal="true" aria-label="Installer l'application AIPE sur votre téléphone">
+      <button type="button" class="prev-modal-close" onclick="closePwaGuideModal()" aria-label="Fermer">×</button>
+      <h3 style="color:var(--primary-dark); margin-bottom:10px;">📲 Installer l'appli AIPE sur votre téléphone</h3>
+      <div class="pwa-step-box pwa-step-ios">
+        <strong>🍎 Sur iPhone (Safari)</strong>
+        <p>1. Appuyez sur le bouton <strong>Partager</strong> (carré avec flèche vers le haut) en bas de Safari.<br>
+        2. Touchez <strong>« Sur l'écran d'accueil »</strong> puis <strong>Ajouter</strong>.</p>
+      </div>
+      <div class="pwa-step-box pwa-step-android">
+        <strong>🤖 Sur Android (Chrome)</strong>
+        <p>1. Appuyez sur le menu <strong>⋮</strong> en haut à droite.<br>
+        2. Touchez <strong>« Ajouter à l'écran d'accueil »</strong> ou <strong>« Installer l'application »</strong>.</p>
+      </div>
+      <button type="button" class="btn-primary" style="width:100%; margin-top:10px;" onclick="closePwaGuideModal()">Compris, merci !</button>
+    </div>
+  </div>
+
+  <!-- Modale Synthèse Sondage prête pour la commission / Conseil d'école (RPE) -->
+  <div id="poll-summary-backdrop" class="prev-modal-backdrop" onclick="if(event.target===this) closePollSummaryModal()">
+    <div class="prev-modal-bubble" style="max-width:520px;" role="dialog" aria-modal="true" aria-label="Synthèse du sondage">
+      <button type="button" class="prev-modal-close" onclick="closePollSummaryModal()" aria-label="Fermer">×</button>
+      <h3 style="color:var(--primary-dark); margin-bottom:8px;">📋 Synthèse prête à partager / copier</h3>
+      <textarea id="poll-summary-textarea" class="form-control" rows="10" readonly style="font-family:ui-monospace, monospace; font-size:0.8rem; background:#F8FCFD;"></textarea>
+      <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:10px;">
+        <button type="button" class="btn-primary" onclick="copyPollSummaryText()">📋 Copier le texte</button>
+        <button type="button" class="chip" onclick="closePollSummaryModal()">Fermer</button>
+      </div>
     </div>
   </div>
 

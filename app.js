@@ -123,12 +123,15 @@ function createEmptyAppData() {
   return {
     conseilMois: DEFAULT_CONSEIL_MOIS,
     menuSemaine: { titre: "", imageUrl: "", dateMaj: "" },
+    flashInfo: "",
     actualites: [],
     agenda: [],
     prevention: [],
     faq: [],
     ecoles: [],
-    rpe: []
+    rpe: [],
+    documents: [],
+    sondages: []
   };
 }
 
@@ -153,6 +156,12 @@ const ADMIN_SESSION_STORAGE_KEY = "aipe_rpe_session_v1";
 let appData = API_URL ? createEmptyAppData() : JSON.parse(JSON.stringify(DEMO_DATA));
 let hasLoadedLiveData = !API_URL;
 let isLoadingPublicData = Boolean(API_URL);
+let hasServerDocuments = false;
+let hasServerSondages = false;
+let currentDocsFilter = "Tous";
+const expandedDocIds = {};
+const pollTempSelections = {};
+let deferredPwaPrompt = null;
 let adminSession = null;
 let adminDashboardData = null;
 let currentAdminTab = "questions";
@@ -237,14 +246,22 @@ function handleLightboxBackdropClick(e) {
 }
 
 function handleHashDeepLink() {
-  const hash = String(window.location.hash || "");
-  const match = /^#prevention-(.+)$/.exec(hash);
-  if (!match) return;
-  const targetId = decodeURIComponent(match[1]);
-  const exists = (appData.prevention || []).some(p => String(p.ID).trim() === String(targetId).trim());
-  if (exists) {
-    navigateTo("prevention");
-    openPreventionArticle(targetId, false);
+  const hash = String(window.location.hash || "").trim();
+  if (!hash) return;
+  const prevMatch = /^#prevention-(.+)$/.exec(hash);
+  if (prevMatch) {
+    const targetId = decodeURIComponent(prevMatch[1]);
+    const exists = (appData.prevention || []).some(p => String(p.ID).trim() === String(targetId).trim());
+    if (exists) {
+      navigateTo("prevention");
+      openPreventionArticle(targetId, false);
+    }
+    return;
+  }
+  const simplePages = ["accueil", "aipe", "equipe", "menu", "agenda", "prevention", "echanges", "documents", "sondages"];
+  const key = hash.replace(/^#/, "").toLowerCase();
+  if (simplePages.includes(key)) {
+    navigateTo(key);
   }
 }
 
@@ -306,6 +323,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }).catch(() => {});
   }
   initPasteZones();
+  initPwaInstallHelper();
   hydratePublicDataFromCache();
   initSeasonalThemes();
   restoreAdminSessionIfAny();
@@ -322,6 +340,8 @@ document.addEventListener("keydown", e => {
     closePreventionBubble();
     closeEventBubble();
     closeAdminLoginModal();
+    closePwaGuideModal();
+    closePollSummaryModal();
   }
 });
 
@@ -347,8 +367,9 @@ function navigateTo(target) {
   const targetSec = document.getElementById("sec-" + target);
   if (targetSec) targetSec.classList.add("active");
 
+  const navHighlight = (target === "documents" || target === "sondages") ? "accueil" : target;
   document.querySelectorAll(".nav-item").forEach(btn => {
-    btn.classList.toggle("active", btn.dataset.target === target);
+    btn.classList.toggle("active", btn.dataset.target === navHighlight);
   });
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
@@ -436,15 +457,20 @@ function hydratePublicDataFromCache() {
 
 function applyPublicPayload(json) {
   if (!json) return;
+  if (Array.isArray(json.documents)) hasServerDocuments = true;
+  if (Array.isArray(json.sondages)) hasServerSondages = true;
   const nextData = {
     conseilMois: (json.conseilMois && json.conseilMois.trim()) ? json.conseilMois : (appData.conseilMois || DEFAULT_CONSEIL_MOIS),
     menuSemaine: json.menuSemaine || appData.menuSemaine || { titre: "", imageUrl: "", dateMaj: "" },
+    flashInfo: json.flashInfo !== undefined ? json.flashInfo : (appData.flashInfo || ""),
     actualites: Array.isArray(json.actualites) ? json.actualites : (appData.actualites || []),
     agenda: Array.isArray(json.agenda) ? json.agenda.map(normalizeEventRecord) : (appData.agenda || []),
     prevention: Array.isArray(json.prevention) ? json.prevention : (appData.prevention || []),
     faq: Array.isArray(json.faq) ? json.faq : (appData.faq || []),
     ecoles: Array.isArray(json.ecoles) ? json.ecoles : (appData.ecoles || []),
-    rpe: Array.isArray(json.rpe) ? json.rpe : (appData.rpe || [])
+    rpe: Array.isArray(json.rpe) ? json.rpe : (appData.rpe || []),
+    documents: Array.isArray(json.documents) ? json.documents : (appData.documents || []),
+    sondages: Array.isArray(json.sondages) ? json.sondages : (appData.sondages || [])
   };
   appData = nextData;
   hasLoadedLiveData = true;
@@ -489,6 +515,7 @@ async function fetchPublicData(attempt = 1) {
 
 function renderAll() {
   updateAdminVisibility();
+  renderFlashInfo();
   renderHome();
   renderEquipe();
   renderMenuSemaine();
@@ -496,6 +523,9 @@ function renderAll() {
   renderAgenda();
   renderPrevention();
   renderEchanges();
+  renderDocuments();
+  renderSondages();
+  updateHomeQuickBadges();
 }
 
 function updateAdminVisibility() {
@@ -522,6 +552,18 @@ function updateAdminVisibility() {
 
   const addFaqBtn = document.getElementById("btn-faq-quick-add");
   if (addFaqBtn) addFaqBtn.classList.toggle("hidden", !isAdm);
+
+  const addDocBtn = document.getElementById("btn-doc-quick-add");
+  if (addDocBtn) addDocBtn.classList.toggle("hidden", !isAdm);
+
+  const archiveToggle = document.getElementById("docs-archive-toggle-wrap");
+  if (archiveToggle) {
+    archiveToggle.classList.toggle("hidden", !isAdm);
+    archiveToggle.style.display = isAdm ? "inline-flex" : "none";
+  }
+
+  const addPollBtn = document.getElementById("btn-poll-quick-add");
+  if (addPollBtn) addPollBtn.classList.toggle("hidden", !isAdm);
 }
 
 // ================= 1. RENDU ACCUEIL =================
@@ -1184,6 +1226,9 @@ function renderMenuSemaine() {
         <p style="font-size:0.78rem; color:var(--primary-dark); font-weight:700; margin-top:8px;">
           🔍 Touchez l'image pour l'agrandir en plein écran
         </p>
+        <div style="margin-top:10px; display:flex; justify-content:center; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn-wa-share" onclick="shareMenuOnWhatsApp()">📤 Partager le menu sur WhatsApp</button>
+        </div>
         ${menu.dateMaj ? `<p class="menu-meta-date">${escapeHtml(menu.dateMaj)}</p>` : ""}
       </div>
     `;
@@ -2077,8 +2122,9 @@ function openEventBubble(eventId, startInEditMode = false) {
           ℹ️ <strong>Modalités :</strong> ${escapeHtml(ev.Modalites)}
         </p>
       ` : ""}
-      <div style="margin-top:14px;">
+      <div style="margin-top:14px; display:flex; gap:8px; flex-wrap:wrap;">
         <button type="button" class="btn-ics" onclick="downloadEventIcs('${escapeAttr(ev.ID)}')">📲 Ajouter à mon agenda (.ics)</button>
+        <button type="button" class="btn-wa-share" onclick="shareEventOnWhatsApp('${escapeAttr(ev.ID)}')">📤 Partager WhatsApp</button>
       </div>
       ${ev.Auteur_RPE ? `<p style="font-size:0.76rem; color:var(--text-muted); margin-top:12px;">Publié par ${escapeHtml(ev.Auteur_RPE)}</p>` : ""}
       ${adminSession ? `
@@ -2713,6 +2759,7 @@ function renderPreventionDetailPage() {
       <button type="button" class="btn-back-prev" onclick="closePreventionArticle()">← Retour aux fiches</button>
       <div style="display:flex; gap:6px; flex-wrap:wrap;">
         <button type="button" class="btn-edit" onclick="sharePreventionArticle('${escapeAttr(p.ID)}')">📤 Partager</button>
+        <button type="button" class="btn-wa-share" onclick="sharePreventionOnWhatsApp('${escapeAttr(p.ID)}')">💬 WhatsApp</button>
         ${adminSession ? `
           <button type="button" class="btn-edit" onclick="openPreventionArticle('${escapeAttr(p.ID)}', true)">✏️ Modifier</button>
           <button type="button" class="btn-del" onclick="deletePreventionFromDetail('${escapeAttr(p.ID)}')">🗑️ Supprimer</button>
@@ -3253,6 +3300,9 @@ function logoutAdmin() {
   closeHomeActuBox();
   closeEquipeQuickForm();
   closeFaqQuickForm();
+  closeDocQuickForm();
+  closePollQuickForm();
+  toggleFlashInfoEditor(false);
   toggleMenuEditor(false);
   togglePrevQuickAdd(false);
   toggleEditConseilHome(false);
@@ -3277,6 +3327,14 @@ function renderAdminTab(tab) {
 
   if (tab === "themes") {
     renderAdminThemesTab(box);
+    return;
+  }
+  if (tab === "activite") {
+    renderAdminActivityTab(box);
+    return;
+  }
+  if (tab === "compte") {
+    renderAdminAccountTab(box);
     return;
   }
 
@@ -4561,4 +4619,1148 @@ function renderAdminThemesTab(box) {
     <h4 class="section-title" style="margin-top:16px;">🌍 Les 4 saisons officielles & Classique</h4>
     <div class="theme-admin-grid">${seasons.concat(neutral).map(renderThemeCard).join("")}</div>
   `;
+}
+
+// =========================================================================
+// ===================== NOUVEAUTÉS V15 : INFO FLASH, PWA, WHATSAPP, DOCS & CR, SONDAGES, ÉQUIPE RPE =====================
+// =========================================================================
+
+const PWA_BANNER_DISMISSED_KEY = "aipe_pwa_banner_dismissed_v1";
+const POLL_VOTES_STORAGE_KEY = "aipe_voted_sondages_v1";
+
+function getCurrentSchoolYear(dateObj = new Date()) {
+  const y = dateObj.getFullYear();
+  const m = dateObj.getMonth() + 1;
+  return m >= 9 ? `${y}-${y + 1}` : `${y - 1}-${y}`;
+}
+
+const DEFAULT_V15_DOCUMENT = {
+  ID: "LOCAL-CE1-ELEM-2026",
+  Titre: "Procès-verbal — 1er Conseil d'école Élémentaire (3 novembre 2026)",
+  Ecole: "Élémentaire",
+  Categorie: "Compte rendu CE",
+  Annee_Scolaire: "2026-2027",
+  Date_Doc: "2026-11-03",
+  Resume: [
+    "👥 Effectifs : 270 élèves (moyenne 24,5/classe), 12 enseignants, 4 AESH (10 élèves accompagnés). Élections : 6 sièges AIPE / 5 sièges AAPE.",
+    "📜 Règlement intérieur : approuvé à l'unanimité (+ charte laïcité et protection de la communauté éducative sur Beneylu School).",
+    "🛡️ Sécurité & PPMS : exercice intrusion du 13 oct. réussi ; 3 points d'amélioration transmis en mairie (signal sonore, passes portes, réseau).",
+    "🏊 Piscine : CM2 (22 fév. → 12 mars), CE2 A/B et CE1-CE2 (7 → 25 mai). Spectacles de fin d'année : mardis 8 et 15 juin.",
+    "📊 Livrets LSU : 1er semestre le 29 janvier, 2nd semestre le 25 juin. Coopérative : 6 832,37 €.",
+    "🔨 Travaux & Périscolaire : stores posés sur 3 classes, réaménagement de la cour en étude avec le CME, prochains CE les 23 février et 22 juin à 18h15."
+  ].join("\n"),
+  Fichier_Url: "./assets/docs/CR-1er-Conseil-Ecole-Elementaire-2026-11-03.pdf",
+  Statut: "Actif",
+  Auteur_RPE: "AIPE"
+};
+
+const DEFAULT_V15_POLL = {
+  ID: "LOCAL-CANTINE-1",
+  Titre: "🍽️ Préparation de la prochaine commission cantine : comment votre enfant apprécie-t-il les repas de la cantine ?",
+  Ecole: "Maternelle & Élémentaire",
+  Date_Cloture: "",
+  Options_JSON: JSON.stringify([
+    "😋 Très satisfait(e) — repas variés et appréciés",
+    "🙂 Plutôt bien, quelques plats moins aimés",
+    "😕 Moyen — quantités ou goûts à revoir",
+    "🚫 Ne mange pas à la cantine"
+  ]),
+  Votes_JSON: JSON.stringify([0, 0, 0, 0]),
+  Autoriser_Remarque: "Oui",
+  Remarques_JSON: JSON.stringify([]),
+  Statut: "Ouvert",
+  Date_Creation: "2026-12-12",
+  Auteur_RPE: "AIPE"
+};
+
+// -------------------- 1. INFO FLASH SUR L'ACCUEIL --------------------
+function parseFlashInfo(raw) {
+  if (!raw) return { active: false, type: "info", text: "", expire: "" };
+  if (typeof raw === "object") return raw;
+  try {
+    const parsed = JSON.parse(raw);
+    return {
+      active: Boolean(parsed.active),
+      type: parsed.type || "info",
+      text: parsed.text || "",
+      expire: parsed.expire || "",
+      updatedBy: parsed.updatedBy || "",
+      updatedAt: parsed.updatedAt || ""
+    };
+  } catch (e) {
+    return { active: false, type: "info", text: "", expire: "" };
+  }
+}
+
+function isFlashExpired(flash) {
+  if (!flash || !flash.expire) return false;
+  const todayIso = getLocalTodayIso();
+  return String(flash.expire).slice(0, 10) < todayIso;
+}
+
+function renderFlashInfo() {
+  const box = document.getElementById("flash-info-container");
+  if (!box) return;
+  const flash = parseFlashInfo(appData.flashInfo);
+  const expired = isFlashExpired(flash);
+  const visible = flash.active && flash.text && !expired;
+
+  if (!visible) {
+    if (adminSession) {
+      box.innerHTML = `
+        <div style="display:flex; justify-content:flex-end; margin-bottom:10px;">
+          <button type="button" class="btn-edit" onclick="toggleFlashInfoEditor(true)">⚡ Publier une Info flash</button>
+        </div>
+      `;
+    } else {
+      box.innerHTML = "";
+    }
+    return;
+  }
+
+  const safeType = ["info", "event", "alerte"].includes(flash.type) ? flash.type : "info";
+  const badgeLabel = safeType === "alerte" ? "🚨 ALERTE" : (safeType === "event" ? "⚡ À LA UNE" : "ℹ️ INFO FLASH");
+  const expText = flash.expire ? `· Jusqu'au ${formatIsoFr(flash.expire)}` : "";
+
+  box.innerHTML = `
+    <div class="flash-banner type-${safeType}">
+      <div style="flex:1; min-width:0;">
+        <div class="flash-meta">
+          <span>${badgeLabel}</span>
+          ${expText ? `<span style="opacity:0.8;">${escapeHtml(expText)}</span>` : ""}
+        </div>
+        <div class="flash-text">${escapeHtml(flash.text)}</div>
+      </div>
+      ${adminSession ? `<button type="button" class="btn-edit" onclick="toggleFlashInfoEditor(true)" style="flex-shrink:0;">✏️ Éditer</button>` : ""}
+    </div>
+  `;
+}
+
+function toggleFlashInfoEditor(forceShow) {
+  const editor = document.getElementById("flash-info-editor");
+  if (!editor) return;
+  const show = forceShow !== undefined ? forceShow : editor.classList.contains("hidden");
+  if (show && !adminSession) return;
+  editor.classList.toggle("hidden", !show);
+  if (show) {
+    const flash = parseFlashInfo(appData.flashInfo);
+    document.getElementById("flash-type-input").value = ["info", "event", "alerte"].includes(flash.type) ? flash.type : "event";
+    document.getElementById("flash-text-input").value = flash.text || "";
+    document.getElementById("flash-expire-input").value = flash.expire || "";
+    editor.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+}
+
+async function submitFlashInfo(e) {
+  e.preventDefault();
+  if (!adminSession) return;
+  const btn = document.getElementById("flash-submit-btn");
+  if (btn && btn.disabled) return;
+
+  const config = {
+    active: true,
+    type: document.getElementById("flash-type-input").value,
+    text: document.getElementById("flash-text-input").value.trim(),
+    expire: document.getElementById("flash-expire-input").value
+  };
+  if (!config.text) return;
+
+  const prevFlash = appData.flashInfo;
+  appData.flashInfo = JSON.stringify(config);
+  toggleFlashInfoEditor(false);
+  renderFlashInfo();
+
+  if (!API_URL) return;
+  if (btn) btn.disabled = true;
+  showSyncPill("⏳ Publication de l'Info flash...");
+  try {
+    const res = await fetch(API_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "saveFlashInfo",
+        identifiant: adminSession.identifiant,
+        motDePasse: adminSession.motDePasse,
+        config
+      })
+    });
+    const json = await res.json();
+    if (json.status === "success") {
+      if (json.adminData) adminDashboardData = json.adminData;
+      if (json.publicData) applyPublicPayload(json.publicData);
+      showSyncPill("⚡ Info flash publiée !", true);
+    } else {
+      appData.flashInfo = prevFlash;
+      renderFlashInfo();
+      hideSyncPill();
+      alert("❌ " + (json.message || "Mettez à jour Google Apps Script (V15) pour enregistrer l'Info flash."));
+    }
+  } catch (err) {
+    appData.flashInfo = prevFlash;
+    renderFlashInfo();
+    hideSyncPill();
+    alert("❌ Erreur de connexion lors de la publication de l'Info flash.");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function clearFlashInfo() {
+  if (!adminSession) return;
+  const prevFlash = appData.flashInfo;
+  const config = { active: false, type: "info", text: "", expire: "" };
+  appData.flashInfo = JSON.stringify(config);
+  toggleFlashInfoEditor(false);
+  renderFlashInfo();
+
+  if (!API_URL) return;
+  showSyncPill("⏳ Retrait de l'Info flash...");
+  try {
+    const res = await fetch(API_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "saveFlashInfo",
+        identifiant: adminSession.identifiant,
+        motDePasse: adminSession.motDePasse,
+        config
+      })
+    });
+    const json = await res.json();
+    if (json.status === "success") {
+      if (json.adminData) adminDashboardData = json.adminData;
+      if (json.publicData) applyPublicPayload(json.publicData);
+      showSyncPill("✅ Info flash retirée", true);
+    } else {
+      appData.flashInfo = prevFlash;
+      renderFlashInfo();
+      hideSyncPill();
+      alert("❌ " + (json.message || "Erreur lors du retrait."));
+    }
+  } catch (err) {
+    appData.flashInfo = prevFlash;
+    renderFlashInfo();
+    hideSyncPill();
+  }
+}
+
+// -------------------- 2. AIDE INSTALLATION PWA & PARTAGE WHATSAPP --------------------
+function isRunningStandalonePwa() {
+  return window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+}
+
+function initPwaInstallHelper() {
+  const banner = document.getElementById("pwa-install-banner");
+  if (!banner) return;
+  let dismissed = false;
+  try { dismissed = localStorage.getItem(PWA_BANNER_DISMISSED_KEY) === "1"; } catch (e) {}
+
+  window.addEventListener("beforeinstallprompt", e => {
+    e.preventDefault();
+    deferredPwaPrompt = e;
+    if (!isRunningStandalonePwa() && !dismissed) {
+      banner.classList.remove("hidden");
+    }
+  });
+
+  window.addEventListener("appinstalled", () => {
+    deferredPwaPrompt = null;
+    banner.classList.add("hidden");
+  });
+
+  if (!isRunningStandalonePwa() && !dismissed) {
+    banner.classList.remove("hidden");
+  }
+}
+
+async function triggerPwaInstallOrGuide() {
+  if (deferredPwaPrompt) {
+    try {
+      deferredPwaPrompt.prompt();
+      const choice = await deferredPwaPrompt.userChoice;
+      if (choice && choice.outcome === "accepted") {
+        dismissPwaBanner();
+      }
+      deferredPwaPrompt = null;
+      return;
+    } catch (e) {}
+  }
+  openPwaGuideModal();
+}
+
+function openPwaGuideModal() {
+  const b = document.getElementById("pwa-guide-backdrop");
+  if (b) {
+    b.classList.add("open");
+    document.body.style.overflow = "hidden";
+  }
+}
+
+function closePwaGuideModal() {
+  const b = document.getElementById("pwa-guide-backdrop");
+  if (b) {
+    b.classList.remove("open");
+    document.body.style.overflow = "";
+  }
+}
+
+function dismissPwaBanner() {
+  const banner = document.getElementById("pwa-install-banner");
+  if (banner) banner.classList.add("hidden");
+  try { localStorage.setItem(PWA_BANNER_DISMISSED_KEY, "1"); } catch (e) {}
+}
+
+function getAppBaseShareUrl(hashSuffix = "") {
+  return window.location.origin + window.location.pathname + (hashSuffix || "");
+}
+
+function shareViaWhatsApp(messageText, hashSuffix = "") {
+  const fullUrl = getAppBaseShareUrl(hashSuffix);
+  const fullText = `${messageText}\n👉 ${fullUrl}`;
+  const waUrl = `https://wa.me/?text=${encodeURIComponent(fullText)}`;
+  window.open(waUrl, "_blank", "noopener,noreferrer");
+}
+
+function shareMenuOnWhatsApp() {
+  const menu = appData.menuSemaine || {};
+  const label = menu.titre ? `🍽️ Menu de la cantine (${menu.titre}) — Groupe scolaire de la Taffarette` : "🍽️ Menu de la cantine cette semaine — Groupe scolaire de la Taffarette";
+  shareViaWhatsApp(`${label}\nConsultez le visuel du menu directement sur l'appli AIPE :`, "#menu");
+}
+
+function shareEventOnWhatsApp(eventId) {
+  const pool = (adminDashboardData && adminDashboardData.agenda) ? adminDashboardData.agenda : (appData.agenda || []);
+  const raw = pool.find(item => String(item.ID).trim() === String(eventId).trim());
+  if (!raw) return;
+  const ev = normalizeEventRecord(raw);
+  const dateLine = formatEventDateTimeLine(ev);
+  const msg = `📅 Rappel AIPE Ferrières-en-Brie :\n${ev.Titre}\n📆 ${dateLine}${ev.Lieu ? `\n📍 ${ev.Lieu}` : ""}`;
+  shareViaWhatsApp(msg, "#agenda");
+}
+
+function sharePreventionOnWhatsApp(id) {
+  const p = (appData.prevention || []).find(item => String(item.ID).trim() === String(id).trim());
+  if (!p) return;
+  const msg = `💛 Fiche Prévention AIPE (${p.Theme}) :\n${p.Titre_Fiche}`;
+  shareViaWhatsApp(msg, "#prevention-" + encodeURIComponent(id));
+}
+
+// -------------------- 3. DOCS & CR (ANNÉE SCOLAIRE EN COURS) --------------------
+function getEffectiveDocuments() {
+  const rawList = (adminSession && adminDashboardData && Array.isArray(adminDashboardData.documents))
+    ? adminDashboardData.documents
+    : (appData.documents || []);
+  if (rawList.length > 0 || hasServerDocuments) {
+    return rawList;
+  }
+  return [DEFAULT_V15_DOCUMENT];
+}
+
+function setDocsFilter(school, btnEl) {
+  currentDocsFilter = school || "Tous";
+  document.querySelectorAll("#docs-filter-bar .chip").forEach(b => b.classList.remove("active"));
+  if (btnEl) btnEl.classList.add("active");
+  renderDocuments();
+}
+
+function toggleDocSummary(docId) {
+  const key = String(docId);
+  expandedDocIds[key] = !expandedDocIds[key];
+  renderDocuments();
+}
+
+function shareDocOnWhatsApp(docId) {
+  const doc = getEffectiveDocuments().find(d => String(d.ID) === String(docId));
+  if (!doc) return;
+  const msg = `📄 Document AIPE (${doc.Ecole} · ${doc.Annee_Scolaire || getCurrentSchoolYear()}) :\n${doc.Titre}\nConsultez le résumé et le PDF complet sur l'appli AIPE :`;
+  shareViaWhatsApp(msg, "#documents");
+}
+
+function renderDocuments() {
+  const currentYear = getCurrentSchoolYear();
+  const yearBadge = document.getElementById("docs-school-year-badge");
+  if (yearBadge) yearBadge.textContent = `📅 Année scolaire ${currentYear}`;
+  const echYear = document.getElementById("badge-echanges-year");
+  if (echYear) echYear.textContent = currentYear;
+
+  const listEl = document.getElementById("docs-list");
+  if (!listEl) return;
+
+  const showArchived = Boolean(adminSession && document.getElementById("docs-show-archived") && document.getElementById("docs-show-archived").checked);
+  const allDocs = getEffectiveDocuments();
+
+  const visibleDocs = allDocs.filter(d => {
+    const docYear = String(d.Annee_Scolaire || currentYear).trim();
+    if (!showArchived && docYear !== currentYear) return false;
+    if (currentDocsFilter === "Tous") return true;
+    const ec = String(d.Ecole || "").trim().toLowerCase();
+    const target = currentDocsFilter.toLowerCase();
+    return ec === target || ec === "tous" || ec.includes(target);
+  }).sort((a, b) => String(b.Date_Doc || "").localeCompare(String(a.Date_Doc || "")));
+
+  if (!visibleDocs.length) {
+    listEl.innerHTML = `
+      <div class="card" style="text-align:center; padding:22px 14px;">
+        <p style="color:var(--text-muted); font-size:0.9rem;">
+          Aucun document publié pour « ${escapeHtml(currentDocsFilter)} » sur l'année scolaire ${escapeHtml(currentYear)} pour le moment.
+        </p>
+      </div>
+    `;
+    return;
+  }
+
+  listEl.innerHTML = visibleDocs.map((d, idx) => {
+    const idStr = String(d.ID);
+    const lines = String(d.Resume || "").split("\n").map(s => s.trim()).filter(Boolean);
+    if (expandedDocIds[idStr] === undefined && idx === 0) expandedDocIds[idStr] = true;
+    const isExpanded = Boolean(expandedDocIds[idStr]);
+    const fileHref = safeUrl(d.Fichier_Url, true);
+    const isLocalFallback = idStr.startsWith("LOCAL-");
+    const docYear = String(d.Annee_Scolaire || currentYear);
+
+    return `
+      <article class="doc-card">
+        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <span class="badge badge-mat">🏫 ${escapeHtml(d.Ecole || "Tous")}</span>
+            <span class="badge badge-elem">${escapeHtml(d.Categorie || "Compte rendu CE")}</span>
+            ${docYear !== currentYear ? `<span class="badge" style="background:#EDF2F5; color:#5C707A;">Archivé · ${escapeHtml(docYear)}</span>` : ""}
+          </div>
+          ${d.Date_Doc ? `<span style="font-size:0.78rem; font-weight:700; color:var(--text-muted);">📅 ${escapeHtml(formatIsoFr(String(d.Date_Doc)))}</span>` : ""}
+        </div>
+
+        <h3 style="font-size:1rem; font-weight:800; color:var(--text); line-height:1.35; margin-bottom:4px;">${escapeHtml(d.Titre)}</h3>
+
+        ${lines.length ? `
+          <button type="button" class="doc-summary-toggle" onclick="toggleDocSummary('${escapeAttr(idStr)}')">
+            ${isExpanded ? "▾ Masquer l'essentiel en 30 s" : "▸ Lire l'essentiel en 30 s"}
+          </button>
+          ${isExpanded ? `
+            <div class="doc-summary-box">
+              ${lines.map(line => `<div class="doc-summary-line">${escapeHtml(line)}</div>`).join("")}
+            </div>
+          ` : ""}
+        ` : ""}
+
+        <div class="doc-actions-row">
+          ${fileHref ? `
+            <a href="${escapeAttr(fileHref)}" target="_blank" rel="noopener noreferrer" class="btn-primary" style="text-decoration:none; padding:8px 13px; font-size:0.82rem;">
+              📥 Ouvrir le PDF complet
+            </a>
+          ` : ""}
+          <button type="button" class="btn-wa-share" onclick="shareDocOnWhatsApp('${escapeAttr(idStr)}')">📤 Partager WhatsApp</button>
+        </div>
+
+        ${adminSession && !isLocalFallback ? `
+          <div class="admin-actions" style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
+            <button type="button" class="btn-edit" onclick="openDocQuickForm('${escapeAttr(idStr)}')">✏️ Modifier</button>
+            <button type="button" class="btn-del" onclick="deleteDocumentItem('${escapeAttr(idStr)}')">🗑️ Supprimer</button>
+          </div>
+        ` : ""}
+      </article>
+    `;
+  }).join("");
+}
+
+function openDocQuickForm(id) {
+  if (!adminSession) return;
+  const box = document.getElementById("doc-quick-box");
+  if (!box) return;
+  const pool = getEffectiveDocuments();
+  const doc = id ? pool.find(d => String(d.ID) === String(id)) : null;
+
+  document.getElementById("doc-quick-title").textContent = doc ? "✏️ Modifier un document / compte rendu" : "➕ Publier un document / compte rendu";
+  document.getElementById("doc-edit-id").value = doc ? doc.ID : "";
+  document.getElementById("doc-titre").value = doc ? (doc.Titre || "") : "";
+  document.getElementById("doc-ecole").value = doc ? (doc.Ecole || "Élémentaire") : "Élémentaire";
+  document.getElementById("doc-categorie").value = doc ? (doc.Categorie || "Compte rendu CE") : "Compte rendu CE";
+  document.getElementById("doc-date").value = doc ? String(doc.Date_Doc || "").slice(0, 10) : getLocalTodayIso();
+  document.getElementById("doc-annee").value = doc ? (doc.Annee_Scolaire || getCurrentSchoolYear()) : getCurrentSchoolYear();
+  document.getElementById("doc-resume").value = doc ? (doc.Resume || "") : "";
+  document.getElementById("doc-url").value = doc ? (doc.Fichier_Url || "") : "";
+  const statusEl = document.getElementById("doc-upload-status");
+  if (statusEl) statusEl.textContent = "";
+  const fileIn = document.getElementById("doc-file-input");
+  if (fileIn) fileIn.value = "";
+
+  box.classList.remove("hidden");
+  box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function closeDocQuickForm() {
+  const box = document.getElementById("doc-quick-box");
+  if (box) box.classList.add("hidden");
+}
+
+function handleDocFileSelect(e) {
+  if (!adminSession) return;
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  if (file.size > 12 * 1024 * 1024) {
+    alert("⚠️ Ce fichier dépasse 12 Mo. Compressez le PDF ou importez-le manuellement dans Google Drive puis collez son lien.");
+    e.target.value = "";
+    return;
+  }
+  const statusEl = document.getElementById("doc-upload-status");
+  if (statusEl) statusEl.textContent = "⏳ Envoi du fichier vers Google Drive...";
+
+  const reader = new FileReader();
+  reader.onload = async ev => {
+    try {
+      const dataUrl = String(ev.target.result || "");
+      const base64Data = dataUrl.split(",")[1];
+      if (!API_URL) {
+        document.getElementById("doc-url").value = dataUrl;
+        if (statusEl) statusEl.textContent = "✅ Fichier chargé en mode local.";
+        return;
+      }
+      const res = await fetch(API_URL, {
+        method: "POST",
+        body: JSON.stringify({
+          action: "uploadDocumentFile",
+          identifiant: adminSession.identifiant,
+          motDePasse: adminSession.motDePasse,
+          fileName: file.name || ("doc_" + Date.now() + ".pdf"),
+          mimeType: file.type || "application/pdf",
+          base64Data
+        })
+      });
+      const json = await res.json();
+      if (json.status === "success" && json.fileUrl) {
+        document.getElementById("doc-url").value = json.fileUrl;
+        if (statusEl) statusEl.textContent = "✅ PDF enregistré sur Google Drive !";
+      } else {
+        if (statusEl) statusEl.textContent = "❌ " + (json.message || "Échec de l'envoi (vérifiez Apps Script V15).");
+      }
+    } catch (err) {
+      if (statusEl) statusEl.textContent = "❌ Erreur de connexion lors de l'envoi.";
+    }
+  };
+  reader.readAsDataURL(file);
+}
+
+async function submitDocQuickForm(e) {
+  e.preventDefault();
+  if (!adminSession) return;
+  const btn = document.getElementById("doc-submit-btn");
+  if (btn && btn.disabled) return;
+
+  const id = document.getElementById("doc-edit-id").value;
+  const item = {
+    Titre: document.getElementById("doc-titre").value.trim(),
+    Ecole: document.getElementById("doc-ecole").value,
+    Categorie: document.getElementById("doc-categorie").value,
+    Date_Doc: document.getElementById("doc-date").value || getLocalTodayIso(),
+    Annee_Scolaire: document.getElementById("doc-annee").value.trim() || getCurrentSchoolYear(),
+    Resume: document.getElementById("doc-resume").value.trim(),
+    Fichier_Url: document.getElementById("doc-url").value.trim(),
+    Statut: "Actif"
+  };
+  if (!item.Titre) return;
+
+  if (btn) btn.disabled = true;
+  closeDocQuickForm();
+  showSyncPill("⏳ Enregistrement du document...");
+
+  try {
+    const res = await fetch(API_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: id ? "editItem" : "addItem",
+        identifiant: adminSession.identifiant,
+        motDePasse: adminSession.motDePasse,
+        table: "Documents",
+        id,
+        item
+      })
+    });
+    const json = await res.json();
+    if (json.status === "success") {
+      if (json.adminData) adminDashboardData = json.adminData;
+      if (json.publicData) applyPublicPayload(json.publicData);
+      showSyncPill("✅ Document enregistré !", true);
+    } else {
+      hideSyncPill();
+      alert("❌ " + (json.message || "Mettez à jour Google Apps Script (V15) pour gérer les documents."));
+    }
+  } catch (err) {
+    hideSyncPill();
+    alert("❌ Erreur de connexion lors de l'enregistrement du document.");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function deleteDocumentItem(id) {
+  if (!adminSession || !confirm("Supprimer ce document ?")) return;
+  showSyncPill("⏳ Suppression du document...");
+  try {
+    const res = await fetch(API_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "deleteItem",
+        identifiant: adminSession.identifiant,
+        motDePasse: adminSession.motDePasse,
+        table: "Documents",
+        id
+      })
+    });
+    const json = await res.json();
+    if (json.status === "success") {
+      if (json.adminData) adminDashboardData = json.adminData;
+      if (json.publicData) applyPublicPayload(json.publicData);
+      showSyncPill("✅ Document supprimé", true);
+    } else {
+      hideSyncPill();
+      alert("❌ " + (json.message || "Erreur lors de la suppression."));
+    }
+  } catch (err) {
+    hideSyncPill();
+    alert("❌ Erreur de connexion lors de la suppression.");
+  }
+}
+
+// -------------------- 4. SONDAGES ÉCLAIRS (VOTE PARENT + ÉDITION/SUPPRESSION DIRECTE RPE) --------------------
+function getEffectiveSondages() {
+  const rawList = (adminSession && adminDashboardData && Array.isArray(adminDashboardData.sondages))
+    ? adminDashboardData.sondages
+    : (appData.sondages || []);
+  if (rawList.length > 0 || hasServerSondages) {
+    return rawList;
+  }
+  return [DEFAULT_V15_POLL];
+}
+
+function parseSondageRecord(s) {
+  let options = [];
+  let votes = [];
+  let remarques = [];
+  try { options = JSON.parse(s.Options_JSON || "[]"); } catch (e) { options = []; }
+  try { votes = JSON.parse(s.Votes_JSON || "[]"); } catch (e) { votes = []; }
+  try { remarques = JSON.parse(s.Remarques_JSON || "[]"); } catch (e) { remarques = []; }
+  while (votes.length < options.length) votes.push(0);
+  const st = String(s.Statut || "Ouvert").trim();
+  const isOpen = st.toLowerCase() === "ouvert" || st.toLowerCase() === "actif";
+  const allowComment = String(s.Autoriser_Remarque || "Oui").trim().toLowerCase() !== "non";
+  return {
+    id: String(s.ID),
+    titre: String(s.Titre || ""),
+    ecole: String(s.Ecole || "Maternelle & Élémentaire"),
+    dateCloture: String(s.Date_Cloture || "").slice(0, 10),
+    options,
+    votes: votes.map(n => Number(n) || 0),
+    allowComment,
+    remarques,
+    statut: isOpen ? "Ouvert" : "Clôturé",
+    isOpen,
+    auteur: String(s.Auteur_RPE || "")
+  };
+}
+
+function getLocalVotedMap() {
+  try {
+    return JSON.parse(localStorage.getItem(POLL_VOTES_STORAGE_KEY) || "{}");
+  } catch (e) {
+    return {};
+  }
+}
+
+function setLocalVotedOption(pollId, optIndex) {
+  try {
+    const map = getLocalVotedMap();
+    map[String(pollId)] = optIndex;
+    localStorage.setItem(POLL_VOTES_STORAGE_KEY, JSON.stringify(map));
+  } catch (e) {}
+}
+
+function selectSondageOption(pollId, optIndex) {
+  pollTempSelections[String(pollId)] = optIndex;
+  renderSondages();
+}
+
+function shareSondageOnWhatsApp(pollId) {
+  const found = getEffectiveSondages().find(s => String(s.ID) === String(pollId));
+  if (!found) return;
+  const msg = `📊 Sondage express AIPE (10 s, 100 % anonyme) :\n${found.Titre}\nDonnez votre avis ici :`;
+  shareViaWhatsApp(msg, "#sondages");
+}
+
+function renderSondages() {
+  const container = document.getElementById("sondages-list");
+  if (!container) return;
+  const list = getEffectiveSondages().map(parseSondageRecord);
+  const votedMap = getLocalVotedMap();
+  const barColors = ["#008FA3", "#7CB832", "#F28C28", "#E85A71", "#7E5CC2", "#006B7A"];
+
+  if (!list.length) {
+    container.innerHTML = `
+      <div class="card" style="text-align:center; padding:24px 16px;">
+        <div style="font-size:2rem; margin-bottom:6px;">📊</div>
+        <h3 style="color:var(--primary-dark); margin-bottom:6px;">Aucun sondage en cours</h3>
+        <p style="font-size:0.86rem; color:var(--text-muted);">
+          Revenez bientôt pour donner votre avis avant la prochaine commission ou le prochain Conseil d'école !
+        </p>
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = list.map(p => {
+    const total = p.votes.reduce((acc, v) => acc + v, 0);
+    const myVote = Object.prototype.hasOwnProperty.call(votedMap, p.id) ? votedMap[p.id] : null;
+    const selectedIdx = pollTempSelections[p.id] !== undefined ? pollTempSelections[p.id] : null;
+    const showResults = !p.isOpen || myVote !== null || Boolean(adminSession);
+    const isLocalFallback = p.id.startsWith("LOCAL-");
+    const deadlineText = p.dateCloture ? `Clôture le ${formatIsoFr(p.dateCloture)}` : (p.isOpen ? "Consultation ouverte" : "Résultats clôturés");
+
+    const barsHtml = p.options.map((label, idx) => {
+      const count = p.votes[idx] || 0;
+      const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+      const col = barColors[idx % barColors.length];
+      const isMine = myVote === idx;
+      return `
+        <div class="poll-bar-track ${isMine ? "mine" : ""}">
+          <div class="poll-bar-fill" style="width:${pct}%; background:${col};"></div>
+          <div class="poll-bar-row">
+            <span>${escapeHtml(label)} ${isMine ? `<strong style="color:${col}; font-size:0.75rem;">(Votre choix ✓)</strong>` : ""}</span>
+            <span style="white-space:nowrap; color:${col}; font-weight:900;">${pct}% <span style="font-size:0.75rem; color:var(--text-muted); font-weight:700;">(${count})</span></span>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    const voteFormHtml = `
+      <div>
+        ${p.options.map((label, idx) => `
+          <button type="button" class="poll-opt-btn ${selectedIdx === idx ? "selected" : ""}" onclick="selectSondageOption('${escapeAttr(p.id)}', ${idx})">
+            <span>${escapeHtml(label)}</span>
+            <span class="poll-radio-dot">${selectedIdx === idx ? "✓" : ""}</span>
+          </button>
+        `).join("")}
+      </div>
+      ${p.allowComment ? `
+        <div style="margin-top:8px;">
+          <input type="text" id="poll-comment-${escapeAttr(p.id)}" class="form-control" maxlength="280" placeholder="💬 Ajouter une précision anonyme (optionnel, sans nom d'enfant)...">
+        </div>
+      ` : ""}
+      <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-top:10px;">
+        <button type="button" class="btn-wa-share" onclick="shareSondageOnWhatsApp('${escapeAttr(p.id)}')">📤 Partager WhatsApp</button>
+        <button type="button" id="poll-vote-btn-${escapeAttr(p.id)}" class="btn-primary" onclick="submitSondageVote('${escapeAttr(p.id)}')">🗳️ Valider mon avis</button>
+      </div>
+    `;
+
+    return `
+      <article class="poll-card ${p.isOpen ? "" : "closed"}">
+        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <span class="badge ${p.isOpen ? "badge-both" : ""}" style="${!p.isOpen ? "background:#EDF2F5; color:#5C707A;" : ""}">
+              ${p.isOpen ? "🟢 Ouvert" : "🏁 Clôturé"}
+            </span>
+            <span class="badge badge-elem">🏫 ${escapeHtml(p.ecole)}</span>
+          </div>
+          <span style="font-size:0.76rem; font-weight:700; color:var(--text-muted);">
+            ⏳ ${escapeHtml(deadlineText)} · <strong>${total}</strong> avis
+          </span>
+        </div>
+
+        <h3 style="font-size:1.02rem; font-weight:800; color:var(--text); line-height:1.38; margin-bottom:10px;">
+          ${escapeHtml(p.titre)}
+        </h3>
+
+        ${!showResults ? voteFormHtml : `
+          <div>${barsHtml}</div>
+          <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-top:10px;">
+            <span style="font-size:0.78rem; font-weight:700; color:#3E6E0B;">
+              ${myVote !== null ? "✅ Merci pour votre avis anonyme !" : (adminSession ? "👁️ Résultats en direct (vue RPE)" : "📢 Résultats finaux")}
+            </span>
+            <button type="button" class="btn-wa-share" onclick="shareSondageOnWhatsApp('${escapeAttr(p.id)}')">📤 Partager WhatsApp</button>
+          </div>
+        `}
+
+        ${adminSession && p.remarques.length ? `
+          <div class="poll-remarks-box">
+            <div style="font-size:0.76rem; font-weight:800; color:var(--primary-dark); margin-bottom:4px;">
+              💬 Remarques libres anonymes (${p.remarques.length}) — réservées aux RPE :
+            </div>
+            ${p.remarques.map(r => {
+              const txt = typeof r === "string" ? r : (r.texte || "");
+              const dt = (typeof r === "object" && r.date) ? ` (${r.date})` : "";
+              return `<div class="poll-remark-item">« ${escapeHtml(txt)} »<span style="font-size:0.72rem; color:var(--text-muted);">${escapeHtml(dt)}</span></div>`;
+            }).join("")}
+          </div>
+        ` : ""}
+
+        ${adminSession ? `
+          <div class="admin-actions" style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border); flex-wrap:wrap;">
+            <button type="button" class="btn-edit" onclick="openPollQuickForm('${escapeAttr(p.id)}')">✏️ Modifier</button>
+            <button type="button" class="btn-edit" onclick="toggleSondageStatusItem('${escapeAttr(p.id)}')" ${isLocalFallback ? "disabled title='Redéployez Apps Script V15 pour clôturer'" : ""}>
+              ${p.isOpen ? "⏹️ Clôturer" : "▶️ Rouvrir"}
+            </button>
+            <button type="button" class="btn-edit" onclick="openPollSummaryModal('${escapeAttr(p.id)}')">📋 Synthèse</button>
+            <button type="button" class="btn-del" onclick="deleteSondageItem('${escapeAttr(p.id)}')">🗑️ Supprimer</button>
+          </div>
+        ` : ""}
+      </article>
+    `;
+  }).join("");
+}
+
+async function submitSondageVote(pollId) {
+  const idx = pollTempSelections[String(pollId)];
+  if (idx === undefined || idx === null) {
+    alert("☝️ Veuillez d'abord sélectionner un choix de réponse.");
+    return;
+  }
+  const commentEl = document.getElementById("poll-comment-" + pollId);
+  const remarque = commentEl ? commentEl.value.trim() : "";
+  const btn = document.getElementById("poll-vote-btn-" + pollId);
+  if (btn) btn.disabled = true;
+
+  // Mise à jour optimiste immédiate
+  setLocalVotedOption(pollId, idx);
+  const targetList = appData.sondages && appData.sondages.length ? appData.sondages : [DEFAULT_V15_POLL];
+  const localItem = targetList.find(s => String(s.ID) === String(pollId));
+  if (localItem) {
+    try {
+      const votes = JSON.parse(localItem.Votes_JSON || "[]");
+      votes[idx] = (Number(votes[idx]) || 0) + 1;
+      localItem.Votes_JSON = JSON.stringify(votes);
+    } catch (e) {}
+  }
+  renderSondages();
+
+  if (!API_URL || String(pollId).startsWith("LOCAL-")) {
+    showSyncPill("✅ Merci ! Avis pris en compte.", true);
+    return;
+  }
+
+  showSyncPill("⏳ Enregistrement de votre vote...");
+  try {
+    const res = await fetch(API_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "voteSondage",
+        sondageId: pollId,
+        optionIndex: idx,
+        remarque
+      })
+    });
+    const json = await res.json();
+    if (json.status === "success" && json.publicData) {
+      applyPublicPayload(json.publicData);
+      showSyncPill("✅ Merci ! Vote anonyme enregistré.", true);
+    } else {
+      hideSyncPill();
+    }
+  } catch (err) {
+    hideSyncPill();
+  }
+}
+
+function openPollQuickForm(id) {
+  if (!adminSession) return;
+  const box = document.getElementById("poll-quick-box");
+  if (!box) return;
+  const raw = id ? getEffectiveSondages().find(s => String(s.ID) === String(id)) : null;
+  const parsed = raw ? parseSondageRecord(raw) : null;
+
+  document.getElementById("poll-quick-title").textContent = parsed ? "✏️ Modifier ce sondage éclair" : "✨ Créer un sondage éclair";
+  document.getElementById("poll-edit-id").value = (parsed && !parsed.id.startsWith("LOCAL-")) ? parsed.id : "";
+  document.getElementById("poll-titre").value = parsed ? parsed.titre : "";
+  document.getElementById("poll-ecole").value = parsed ? parsed.ecole : "Maternelle & Élémentaire";
+  document.getElementById("poll-cloture").value = parsed ? parsed.dateCloture : "";
+  document.getElementById("poll-options").value = parsed ? parsed.options.join("\n") : "";
+  document.getElementById("poll-allow-comment").checked = parsed ? parsed.allowComment : true;
+
+  box.classList.remove("hidden");
+  box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function closePollQuickForm() {
+  const box = document.getElementById("poll-quick-box");
+  if (box) box.classList.add("hidden");
+}
+
+async function submitPollQuickForm(e) {
+  e.preventDefault();
+  if (!adminSession) return;
+  const btn = document.getElementById("poll-submit-btn");
+  if (btn && btn.disabled) return;
+
+  const id = document.getElementById("poll-edit-id").value;
+  const options = document.getElementById("poll-options").value.split("\n").map(s => s.trim()).filter(Boolean).slice(0, 6);
+  if (options.length < 2) {
+    alert("⚠️ Ajoutez au moins 2 choix de réponse (un par ligne).");
+    return;
+  }
+
+  const item = {
+    Titre: document.getElementById("poll-titre").value.trim(),
+    Ecole: document.getElementById("poll-ecole").value,
+    Date_Cloture: document.getElementById("poll-cloture").value,
+    Options: options,
+    Autoriser_Remarque: document.getElementById("poll-allow-comment").checked ? "Oui" : "Non"
+  };
+
+  if (btn) btn.disabled = true;
+  closePollQuickForm();
+  showSyncPill("⏳ Enregistrement du sondage...");
+  try {
+    const res = await fetch(API_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "saveSondage",
+        identifiant: adminSession.identifiant,
+        motDePasse: adminSession.motDePasse,
+        id,
+        item
+      })
+    });
+    const json = await res.json();
+    if (json.status === "success") {
+      if (json.adminData) adminDashboardData = json.adminData;
+      if (json.publicData) applyPublicPayload(json.publicData);
+      showSyncPill("✅ Sondage enregistré !", true);
+    } else {
+      hideSyncPill();
+      alert("❌ " + (json.message || "Mettez à jour Google Apps Script (V15) pour gérer les sondages."));
+    }
+  } catch (err) {
+    hideSyncPill();
+    alert("❌ Erreur de connexion lors de l'enregistrement du sondage.");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function toggleSondageStatusItem(id) {
+  if (!adminSession || String(id).startsWith("LOCAL-")) return;
+  showSyncPill("⏳ Mise à jour du statut...");
+  try {
+    const res = await fetch(API_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "toggleSondageStatus",
+        identifiant: adminSession.identifiant,
+        motDePasse: adminSession.motDePasse,
+        id
+      })
+    });
+    const json = await res.json();
+    if (json.status === "success") {
+      if (json.adminData) adminDashboardData = json.adminData;
+      if (json.publicData) applyPublicPayload(json.publicData);
+      showSyncPill("✅ Statut du sondage mis à jour", true);
+    } else {
+      hideSyncPill();
+      alert("❌ " + (json.message || "Erreur lors de la mise à jour."));
+    }
+  } catch (err) {
+    hideSyncPill();
+  }
+}
+
+async function deleteSondageItem(id) {
+  if (!adminSession || !confirm("Supprimer définitivement ce sondage et ses réponses ?")) return;
+  if (String(id).startsWith("LOCAL-")) {
+    hasServerSondages = true;
+    appData.sondages = [];
+    renderSondages();
+    updateHomeQuickBadges();
+    return;
+  }
+  showSyncPill("⏳ Suppression du sondage...");
+  try {
+    const res = await fetch(API_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "deleteItem",
+        identifiant: adminSession.identifiant,
+        motDePasse: adminSession.motDePasse,
+        table: "Sondages",
+        id
+      })
+    });
+    const json = await res.json();
+    if (json.status === "success") {
+      if (json.adminData) adminDashboardData = json.adminData;
+      if (json.publicData) applyPublicPayload(json.publicData);
+      showSyncPill("✅ Sondage supprimé", true);
+    } else {
+      hideSyncPill();
+      alert("❌ " + (json.message || "Erreur lors de la suppression."));
+    }
+  } catch (err) {
+    hideSyncPill();
+    alert("❌ Erreur de connexion lors de la suppression.");
+  }
+}
+
+function openPollSummaryModal(id) {
+  if (!adminSession) return;
+  const raw = getEffectiveSondages().find(s => String(s.ID) === String(id));
+  if (!raw) return;
+  const p = parseSondageRecord(raw);
+  const total = p.votes.reduce((a, b) => a + b, 0);
+  const denom = total || 1;
+  const lines = [
+    `SYNTHÈSE SONDAGE AIPE — ${p.ecole}`,
+    `Question : ${p.titre}`,
+    `Total des réponses : ${total} famille(s) (anonyme)`,
+    ``,
+    `Résultats :`,
+    ...p.options.map((o, i) => `- ${o} : ${Math.round(((p.votes[i] || 0) / denom) * 100)}% (${p.votes[i] || 0} avis)`),
+    ...(p.remarques.length ? [``, `Remarques anonymes remontées :`, ...p.remarques.map(r => `• "${typeof r === "string" ? r : (r.texte || "")}"`)] : [])
+  ];
+  const ta = document.getElementById("poll-summary-textarea");
+  if (ta) ta.value = lines.join("\n");
+  const modal = document.getElementById("poll-summary-backdrop");
+  if (modal) {
+    modal.classList.add("open");
+    document.body.style.overflow = "hidden";
+  }
+}
+
+function closePollSummaryModal() {
+  const modal = document.getElementById("poll-summary-backdrop");
+  if (modal) {
+    modal.classList.remove("open");
+    document.body.style.overflow = "";
+  }
+}
+
+function copyPollSummaryText() {
+  const ta = document.getElementById("poll-summary-textarea");
+  if (!ta) return;
+  ta.select();
+  try { navigator.clipboard.writeText(ta.value); } catch (e) {}
+  showSyncPill("📋 Synthèse copiée !", true);
+}
+
+function updateHomeQuickBadges() {
+  const currentYear = getCurrentSchoolYear();
+  const docsCount = getEffectiveDocuments().filter(d => String(d.Annee_Scolaire || currentYear).trim() === currentYear).length;
+  const openPollsCount = getEffectiveSondages().map(parseSondageRecord).filter(p => p.isOpen).length;
+
+  const badgeDocs = document.getElementById("badge-home-docs");
+  if (badgeDocs) badgeDocs.textContent = docsCount > 0 ? `${docsCount} doc · ${currentYear}` : currentYear;
+
+  const badgePolls = document.getElementById("badge-home-polls");
+  if (badgePolls) badgePolls.textContent = openPollsCount > 0 ? `${openPollsCount} en cours` : "Consulter";
+
+  const echPolls = document.getElementById("badge-echanges-polls");
+  if (echPolls) {
+    echPolls.textContent = openPollsCount > 0
+      ? `${openPollsCount} consultation${openPollsCount > 1 ? "s" : ""} anonyme${openPollsCount > 1 ? "s" : ""} en cours`
+      : "Consultations anonymes des familles";
+  }
+}
+
+// -------------------- 5. ESPACE RPE : JOURNAL D'ACTIVITÉ & MOT DE PASSE INDIVIDUEL --------------------
+function renderAdminActivityTab(box) {
+  if (!adminSession || !box) return;
+  const logs = (adminDashboardData && Array.isArray(adminDashboardData.activityLog)) ? adminDashboardData.activityLog : [];
+  box.innerHTML = `
+    <div class="card">
+      <h3 style="color:var(--primary-dark); margin-bottom:4px;">🕒 Journal d'activité de l'équipe RPE</h3>
+      <p style="font-size:0.84rem; color:var(--text-muted); margin-bottom:14px;">
+        Visualisez les dernières publications et modifications effectuées par l'équipe pour éviter les doublons.
+      </p>
+      ${logs.length ? logs.map(item => `
+        <div class="activity-log-item">
+          <span style="font-size:1.1rem;" aria-hidden="true">📝</span>
+          <div style="flex:1; min-width:0;">
+            <div style="font-size:0.86rem;">
+              <strong>${escapeHtml(item.Auteur || "RPE")}</strong> — ${escapeHtml(item.Action || "")}
+            </div>
+            ${item.Detail ? `<div style="font-size:0.8rem; color:var(--text); margin-top:2px;">${escapeHtml(item.Detail)}</div>` : ""}
+            <div class="activity-log-meta">${escapeHtml(item.Date_Heure || "")}</div>
+          </div>
+        </div>
+      `).join("") : `
+        <p style="font-size:0.86rem; color:var(--text-muted);">
+          Aucune activité enregistrée pour le moment. Les actions de l'équipe apparaîtront ici automatiquement dès le déploiement de Google Apps Script V15.
+        </p>
+      `}
+    </div>
+  `;
+}
+
+function renderAdminAccountTab(box) {
+  if (!adminSession || !box) return;
+  box.innerHTML = `
+    <div class="card" style="max-width:520px;">
+      <h3 style="color:var(--primary-dark); margin-bottom:4px;">🔑 Personnaliser mon mot de passe RPE</h3>
+      <p style="font-size:0.84rem; color:var(--text-muted); margin-bottom:14px;">
+        Connecté en tant que <strong>${escapeHtml(adminSession.nomAffiche)}</strong> (identifiant : <code>${escapeHtml(adminSession.identifiant)}</code>).
+        Vous pouvez remplacer votre mot de passe provisoire par un mot de passe personnel.
+      </p>
+      <form id="change-own-pwd-form" onsubmit="submitChangeOwnPassword(event)">
+        <div class="form-group">
+          <label>Mot de passe actuel *</label>
+          <input type="password" id="own-pwd-current" class="form-control" required autocomplete="current-password">
+        </div>
+        <div class="form-group">
+          <label>Nouveau mot de passe (6 caractères minimum) *</label>
+          <input type="password" id="own-pwd-new" class="form-control" required minlength="6" autocomplete="new-password">
+        </div>
+        <div class="form-group">
+          <label>Confirmer le nouveau mot de passe *</label>
+          <input type="password" id="own-pwd-confirm" class="form-control" required minlength="6" autocomplete="new-password">
+        </div>
+        <button type="submit" id="btn-change-own-pwd" class="btn-primary">💾 Mettre à jour mon mot de passe</button>
+        <p id="own-pwd-feedback" style="margin-top:8px; font-size:0.83rem; font-weight:700;"></p>
+      </form>
+    </div>
+  `;
+}
+
+async function submitChangeOwnPassword(e) {
+  e.preventDefault();
+  if (!adminSession) return;
+  const currentPwd = document.getElementById("own-pwd-current").value.trim();
+  const newPwd = document.getElementById("own-pwd-new").value.trim();
+  const confirmPwd = document.getElementById("own-pwd-confirm").value.trim();
+  const fb = document.getElementById("own-pwd-feedback");
+  const btn = document.getElementById("btn-change-own-pwd");
+
+  if (currentPwd !== String(adminSession.motDePasse || "").trim()) {
+    if (fb) { fb.style.color = "#B82E46"; fb.textContent = "❌ Le mot de passe actuel est incorrect."; }
+    return;
+  }
+  if (newPwd.length < 6) {
+    if (fb) { fb.style.color = "#B82E46"; fb.textContent = "❌ Choisissez au moins 6 caractères."; }
+    return;
+  }
+  if (newPwd !== confirmPwd) {
+    if (fb) { fb.style.color = "#B82E46"; fb.textContent = "❌ Les deux nouveaux mots de passe ne correspondent pas."; }
+    return;
+  }
+
+  if (btn) btn.disabled = true;
+  if (fb) { fb.style.color = "var(--primary-dark)"; fb.textContent = "⏳ Mise à jour sécurisée..."; }
+
+  try {
+    const res = await fetch(API_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "changeOwnPassword",
+        identifiant: adminSession.identifiant,
+        motDePasse: currentPwd,
+        nouveauMotDePasse: newPwd
+      })
+    });
+    const json = await res.json();
+    if (json.status === "success") {
+      adminSession.motDePasse = newPwd;
+      try { sessionStorage.setItem(ADMIN_SESSION_STORAGE_KEY, JSON.stringify(adminSession)); } catch (se) {}
+      if (json.adminData) adminDashboardData = json.adminData;
+      e.target.reset();
+      if (fb) { fb.style.color = "#3E6E0B"; fb.textContent = "✅ Mot de passe mis à jour ! Votre session utilise déjà le nouveau mot de passe."; }
+      showSyncPill("🔑 Mot de passe mis à jour !", true);
+    } else {
+      if (fb) { fb.style.color = "#B82E46"; fb.textContent = "❌ " + (json.message || "Échec de la mise à jour (vérifiez Apps Script V15)."); }
+    }
+  } catch (err) {
+    if (fb) { fb.style.color = "#B82E46"; fb.textContent = "❌ Erreur de connexion au serveur."; }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
