@@ -147,6 +147,8 @@ function safeUrl(rawUrl, allowDataImage = false) {
   return "";
 }
 
+const ADMIN_SESSION_STORAGE_KEY = "aipe_rpe_session_v1";
+
 let appData = API_URL ? createEmptyAppData() : JSON.parse(JSON.stringify(DEMO_DATA));
 let hasLoadedLiveData = !API_URL;
 let isLoadingPublicData = Boolean(API_URL);
@@ -154,12 +156,134 @@ let adminSession = null;
 let adminDashboardData = null;
 let currentAdminTab = "questions";
 let currentAgendaFilter = "Tous";
+let agendaViewMode = "calendar";
+let showPastAgendaEvents = false;
 let currentPrevTheme = "Tous";
+let currentPrevNiveau = "Tous";
+let currentPrevSearch = "";
+let activePreventionId = null;
+let isEditingPreventionDetail = false;
+let editPrevImages = [];
 let calViewDate = new Date();
 let selectedDateStr = getLocalTodayIso();
 let agendaAddCollapsed = true;
 let isSubmittingAgendaEvent = false;
 let uploadedPrevImages = [];
+let syncPillTimer = null;
+
+function showSyncPill(message, isDone = false) {
+  const pill = document.getElementById("sync-status-pill");
+  if (!pill) return;
+  if (syncPillTimer) {
+    clearTimeout(syncPillTimer);
+    syncPillTimer = null;
+  }
+  pill.textContent = message;
+  pill.classList.toggle("ok", Boolean(isDone));
+  pill.classList.remove("hidden");
+  if (isDone) {
+    syncPillTimer = setTimeout(() => {
+      pill.classList.add("hidden");
+    }, 2400);
+  }
+}
+
+function hideSyncPill() {
+  const pill = document.getElementById("sync-status-pill");
+  if (pill) pill.classList.add("hidden");
+}
+
+function openImageLightbox(rawUrl, caption = "") {
+  const url = safeUrl(rawUrl, true);
+  if (!url) return;
+  const backdrop = document.getElementById("image-lightbox-backdrop");
+  const img = document.getElementById("lightbox-img");
+  const capEl = document.getElementById("lightbox-caption");
+  const zoomBtn = document.getElementById("lightbox-zoom-btn");
+  if (!backdrop || !img) return;
+  img.src = url;
+  img.alt = caption || "Image agrandie";
+  img.classList.remove("zoomed");
+  if (capEl) capEl.textContent = caption || "Aperçu plein écran";
+  if (zoomBtn) zoomBtn.textContent = "🔍 Zoomer";
+  backdrop.classList.add("open");
+  document.body.style.overflow = "hidden";
+}
+
+function closeImageLightbox() {
+  const backdrop = document.getElementById("image-lightbox-backdrop");
+  const img = document.getElementById("lightbox-img");
+  if (backdrop) backdrop.classList.remove("open");
+  if (img) img.classList.remove("zoomed");
+  document.body.style.overflow = "";
+}
+
+function toggleLightboxZoom() {
+  const img = document.getElementById("lightbox-img");
+  const zoomBtn = document.getElementById("lightbox-zoom-btn");
+  if (!img) return;
+  const isZoomed = img.classList.toggle("zoomed");
+  if (zoomBtn) zoomBtn.textContent = isZoomed ? "🔎 Réduire" : "🔍 Zoomer";
+}
+
+function handleLightboxBackdropClick(e) {
+  if (e.target && e.target.id === "image-lightbox-backdrop") closeImageLightbox();
+}
+
+function handleHashDeepLink() {
+  const hash = String(window.location.hash || "");
+  const match = /^#prevention-(.+)$/.exec(hash);
+  if (!match) return;
+  const targetId = decodeURIComponent(match[1]);
+  const exists = (appData.prevention || []).some(p => String(p.ID).trim() === String(targetId).trim());
+  if (exists) {
+    navigateTo("prevention");
+    openPreventionArticle(targetId, false);
+  }
+}
+
+async function restoreAdminSessionIfAny() {
+  try {
+    const raw = sessionStorage.getItem(ADMIN_SESSION_STORAGE_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (!saved || !saved.identifiant || !saved.motDePasse) return;
+    adminSession = saved;
+    const welcomeEl = document.getElementById("admin-welcome-msg");
+    if (welcomeEl) welcomeEl.textContent = `Connecté en tant que ${adminSession.nomAffiche || adminSession.identifiant}`;
+    renderAll();
+    if (!API_URL) return;
+    const res = await fetch(API_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "loginAdmin",
+        identifiant: saved.identifiant,
+        motDePasse: saved.motDePasse
+      })
+    });
+    const json = await res.json();
+    if (json && json.status === "success") {
+      adminSession = {
+        identifiant: saved.identifiant,
+        motDePasse: saved.motDePasse,
+        nomAffiche: json.admin.nomAffiche,
+        role: json.admin.role
+      };
+      sessionStorage.setItem(ADMIN_SESSION_STORAGE_KEY, JSON.stringify(adminSession));
+      adminDashboardData = json.adminData;
+      if (welcomeEl) welcomeEl.textContent = `Connecté en tant que ${adminSession.nomAffiche}`;
+      if (json.publicData) applyPublicPayload(json.publicData);
+      renderAdminStats();
+    } else {
+      sessionStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
+      adminSession = null;
+      adminDashboardData = null;
+      renderAll();
+    }
+  } catch (e) {
+    // Session conservée localement si hors-ligne temporaire
+  }
+}
 
 // ================= INITIALISATION =================
 document.addEventListener("DOMContentLoaded", () => {
@@ -169,14 +293,17 @@ document.addEventListener("DOMContentLoaded", () => {
   initPasteZones();
   hydratePublicDataFromCache();
   initSeasonalThemes();
+  restoreAdminSessionIfAny();
   renderAll();
+  handleHashDeepLink();
   if (API_URL) {
-    fetchPublicData();
+    fetchPublicData().then(() => handleHashDeepLink());
   }
 });
 
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") {
+    closeImageLightbox();
     closePreventionBubble();
     closeEventBubble();
     closeAdminLoginModal();
@@ -198,6 +325,9 @@ function escapeAttr(str) {
 }
 
 function navigateTo(target) {
+  if (target === "prevention" && activePreventionId) {
+    closePreventionArticle();
+  }
   document.querySelectorAll(".page-section").forEach(sec => sec.classList.remove("active"));
   const targetSec = document.getElementById("sec-" + target);
   if (targetSec) targetSec.classList.add("active");
@@ -516,7 +646,6 @@ async function submitHomeActu(e) {
   const btn = document.getElementById("home-actu-submit-btn");
   if (btn.disabled) return;
   btn.disabled = true;
-  btn.textContent = "⏳ Enregistrement...";
 
   const id = document.getElementById("home-actu-id").value;
   const item = {
@@ -525,13 +654,22 @@ async function submitHomeActu(e) {
     Contenu: document.getElementById("home-actu-contenu").value
   };
 
+  const prevSnapshot = JSON.parse(JSON.stringify(appData.actualites || []));
+  if (id) {
+    appData.actualites = (appData.actualites || []).map(a => String(a.ID) === String(id) ? { ...a, ...item } : a);
+  } else {
+    appData.actualites = [
+      { ID: "TEMP-" + Date.now(), ...item, Date_Pub: getLocalTodayIso(), Statut: "Actif", Auteur_RPE: adminSession.nomAffiche },
+      ...(appData.actualites || [])
+    ];
+  }
+  closeHomeActuBox();
+  renderHome();
+  btn.disabled = false;
+
+  if (!API_URL) return;
+  showSyncPill("⏳ Enregistrement de l'actualité...");
   try {
-    if (!API_URL) {
-      syncLocalDemoAfterChange("Actualites", id ? "edit" : "add", id || null, item);
-      closeHomeActuBox();
-      renderAll();
-      return;
-    }
     const res = await fetch(API_URL, {
       method: "POST",
       body: JSON.stringify({
@@ -546,26 +684,29 @@ async function submitHomeActu(e) {
     const json = await res.json();
     if (json.status === "success") {
       adminDashboardData = json.adminData;
-      closeHomeActuBox();
       if (json.publicData) applyPublicPayload(json.publicData);
+      showSyncPill("✅ Actualité publiée", true);
     } else {
+      appData.actualites = prevSnapshot;
+      renderHome();
+      hideSyncPill();
       alert("❌ " + (json.message || "Erreur lors de l'enregistrement."));
     }
   } catch (err) {
+    appData.actualites = prevSnapshot;
+    renderHome();
+    hideSyncPill();
     alert("❌ Erreur de connexion lors de l'enregistrement de l'actualité.");
-  } finally {
-    btn.disabled = false;
-    btn.textContent = "💾 Enregistrer";
   }
 }
 
 async function deleteHomeActu(id) {
   if (!adminSession || !confirm("Supprimer cette actualité ?")) return;
-  if (!API_URL) {
-    syncLocalDemoAfterChange("Actualites", "delete", id, null);
-    renderAll();
-    return;
-  }
+  const prevSnapshot = JSON.parse(JSON.stringify(appData.actualites || []));
+  appData.actualites = (appData.actualites || []).filter(a => String(a.ID) !== String(id));
+  renderHome();
+  if (!API_URL) return;
+  showSyncPill("⏳ Suppression...");
   try {
     const res = await fetch(API_URL, {
       method: "POST",
@@ -581,10 +722,17 @@ async function deleteHomeActu(id) {
     if (json.status === "success") {
       adminDashboardData = json.adminData;
       if (json.publicData) applyPublicPayload(json.publicData);
+      showSyncPill("✅ Actualité supprimée", true);
     } else {
+      appData.actualites = prevSnapshot;
+      renderHome();
+      hideSyncPill();
       alert("❌ " + (json.message || "Impossible de supprimer l'actualité."));
     }
   } catch (err) {
+    appData.actualites = prevSnapshot;
+    renderHome();
+    hideSyncPill();
     alert("❌ Erreur de connexion lors de la suppression.");
   }
 }
@@ -773,7 +921,6 @@ async function submitEquipeQuickForm(e) {
   const btn = document.getElementById("equipe-submit-btn");
   if (btn.disabled) return;
   btn.disabled = true;
-  btn.textContent = "⏳ Enregistrement...";
 
   const id = document.getElementById("equipe-edit-id").value;
   const item = {
@@ -786,13 +933,21 @@ async function submitEquipeQuickForm(e) {
     Photo_Url: document.getElementById("equipe-photo-url").value
   };
 
+  const prevSnapshot = JSON.parse(JSON.stringify(appData.rpe || []));
+  const publicSafeItem = { ...item };
+  delete publicSafeItem.Contact_Email;
+  if (id) {
+    appData.rpe = (appData.rpe || []).map(r => String(r.ID) === String(id) ? { ...r, ...publicSafeItem } : r);
+  } else {
+    appData.rpe = [...(appData.rpe || []), { ID: "TEMP-" + Date.now(), ...publicSafeItem, Statut: "Actif" }];
+  }
+  closeEquipeQuickForm();
+  renderEquipe();
+  btn.disabled = false;
+
+  if (!API_URL) return;
+  showSyncPill("⏳ Enregistrement du membre...");
   try {
-    if (!API_URL) {
-      syncLocalDemoAfterChange("RPE", id ? "edit" : "add", id || null, item);
-      closeEquipeQuickForm();
-      renderAll();
-      return;
-    }
     const res = await fetch(API_URL, {
       method: "POST",
       body: JSON.stringify({
@@ -807,26 +962,29 @@ async function submitEquipeQuickForm(e) {
     const json = await res.json();
     if (json.status === "success") {
       adminDashboardData = json.adminData;
-      closeEquipeQuickForm();
       if (json.publicData) applyPublicPayload(json.publicData);
+      showSyncPill("✅ Équipe mise à jour !", true);
     } else {
+      appData.rpe = prevSnapshot;
+      renderEquipe();
+      hideSyncPill();
       alert("❌ " + json.message);
     }
   } catch (err) {
+    appData.rpe = prevSnapshot;
+    renderEquipe();
+    hideSyncPill();
     alert("❌ Erreur de connexion lors de l'enregistrement du membre.");
-  } finally {
-    btn.disabled = false;
-    btn.textContent = "💾 Enregistrer le membre";
   }
 }
 
 async function deleteEquipeMember(id) {
   if (!adminSession || !confirm("Supprimer ce membre de l'équipe ?")) return;
-  if (!API_URL) {
-    syncLocalDemoAfterChange("RPE", "delete", id, null);
-    renderAll();
-    return;
-  }
+  const prevSnapshot = JSON.parse(JSON.stringify(appData.rpe || []));
+  appData.rpe = (appData.rpe || []).filter(r => String(r.ID) !== String(id));
+  renderEquipe();
+  if (!API_URL) return;
+  showSyncPill("⏳ Suppression...");
   try {
     const res = await fetch(API_URL, {
       method: "POST",
@@ -842,28 +1000,36 @@ async function deleteEquipeMember(id) {
     if (json.status === "success") {
       adminDashboardData = json.adminData;
       if (json.publicData) applyPublicPayload(json.publicData);
+      showSyncPill("✅ Membre supprimé", true);
     } else {
+      appData.rpe = prevSnapshot;
+      renderEquipe();
+      hideSyncPill();
       alert("❌ " + (json.message || "Impossible de supprimer ce membre."));
     }
   } catch (err) {
+    appData.rpe = prevSnapshot;
+    renderEquipe();
+    hideSyncPill();
     alert("❌ Erreur de connexion lors de la suppression.");
   }
 }
 
-// ================= 3. MENU DE LA SEMAINE (COPIER-COLLER IMAGE) =================
+// ================= 3. MENU DE LA SEMAINE (COPIER-COLLER IMAGE + LIGHTBOX INTÉGRÉE) =================
 function renderMenuSemaine() {
   const container = document.getElementById("menu-display-container");
   if (!container) return;
   const menu = appData.menuSemaine || {};
   const menuUrl = safeUrl(menu.imageUrl, true);
+  const caption = menu.titre ? ("Menu cantine — " + menu.titre) : "Menu de la cantine scolaire";
 
   if (menuUrl) {
     container.innerHTML = `
       <div class="menu-sheet-card">
         ${menu.titre ? `<div class="menu-week-banner">📅 ${escapeHtml(menu.titre)}</div>` : ""}
-        <a href="${escapeAttr(menuUrl)}" target="_blank" rel="noopener noreferrer" title="Ouvrir l'image en plein écran">
+        <button type="button" onclick="openImageLightbox('${escapeAttr(menuUrl)}', '${escapeAttr(caption)}')" style="background:none; border:none; padding:0; width:100%; cursor:zoom-in;" title="Agrandir le menu dans l'application">
           <img src="${escapeAttr(menuUrl)}" alt="Menu de la cantine scolaire" class="menu-poster-img" loading="lazy">
-        </a>
+        </button>
         <p style="font-size:0.78rem; color:var(--primary-dark); font-weight:700; margin-top:8px;">
           🔍 Touchez l'image pour l'agrandir en plein écran
         </p>
@@ -928,19 +1094,14 @@ async function submitMenuSemaine(e) {
     return;
   }
 
-  const btn = document.getElementById("btn-save-menu");
-  if (btn.disabled) return;
-  btn.disabled = true;
-  btn.textContent = "⏳ Publication...";
+  const prevMenu = JSON.parse(JSON.stringify(appData.menuSemaine || {}));
+  appData.menuSemaine = { titre, imageUrl, dateMaj: "Mis à jour à l'instant par " + adminSession.nomAffiche };
+  toggleMenuEditor(false);
+  renderMenuSemaine();
 
+  if (!API_URL) return;
+  showSyncPill("⏳ Publication du menu...");
   try {
-    if (!API_URL) {
-      appData.menuSemaine = { titre, imageUrl, dateMaj: "Mis à jour en mode démo" };
-      toggleMenuEditor(false);
-      renderMenuSemaine();
-      return;
-    }
-
     const res = await fetch(API_URL, {
       method: "POST",
       body: JSON.stringify({
@@ -954,22 +1115,25 @@ async function submitMenuSemaine(e) {
     const json = await res.json();
     if (json.status === "success") {
       adminDashboardData = json.adminData;
-      toggleMenuEditor(false);
       if (json.publicData) applyPublicPayload(json.publicData);
+      showSyncPill("✅ Menu publié !", true);
     } else {
+      appData.menuSemaine = prevMenu;
+      renderMenuSemaine();
+      hideSyncPill();
       alert("❌ " + json.message);
     }
   } catch (err) {
+    appData.menuSemaine = prevMenu;
+    renderMenuSemaine();
+    hideSyncPill();
     alert("❌ Erreur de connexion lors de la publication du menu.");
-  } finally {
-    btn.disabled = false;
-    btn.textContent = "💾 Publier ce menu";
   }
 }
 
 // Initialisation unifiée des 3 zones de copier-coller (Prévention, Menu, Photo d'identité Équipe)
 function initPasteZones() {
-  // 1. Zone Prévention
+  // 1. Zone Prévention (ajout rapide)
   const prevZone = document.getElementById("prev-paste-zone");
   if (prevZone) {
     prevZone.addEventListener("paste", e => {
@@ -977,18 +1141,7 @@ function initPasteZones() {
       for (let i = 0; i < items.length; i++) {
         if (items[i].type.indexOf("image") !== -1) {
           const file = items[i].getAsFile();
-          const reader = new FileReader();
-          reader.onload = async ev => {
-            prevZone.innerHTML = "⏳ Envoi de l'image vers Google Drive...";
-            const url = await uploadImageToDriveEndpoint("uploadPreventionImage", file, ev.target.result);
-            prevZone.innerHTML = "📋 Cliquez ici puis faites <strong>Ctrl+V</strong> pour coller une autre image";
-            if (url) {
-              uploadedPrevImages.push(url);
-              document.getElementById("prev-images-drive-input").value = uploadedPrevImages.join(",");
-              document.getElementById("prev-paste-preview").innerHTML += `<div class="paste-thumb-wrap"><img src="${escapeAttr(url)}" alt="Aperçu"></div>`;
-            }
-          };
-          reader.readAsDataURL(file);
+          uploadPreventionImageFile(file, "quick");
         }
       }
     });
@@ -1104,7 +1257,137 @@ function getEventPillClass(ecole) {
   return "ev-both";
 }
 
+function getFilteredAgendaEvents() {
+  let list = (appData.agenda || []).map(normalizeEventRecord);
+  if (currentAgendaFilter !== "Tous") {
+    list = list.filter(ev => ev.Ecole === currentAgendaFilter);
+  }
+  return list;
+}
+
+function renderNextVacationBanner() {
+  const banner = document.getElementById("agenda-next-vacation");
+  if (!banner) return;
+  const todayIso = getLocalTodayIso();
+  const currentVac = VACANCES_ZONE_C.find(v => todayIso >= v.start && todayIso <= v.end);
+  if (currentVac) {
+    banner.innerHTML = `☀️ <strong>${escapeHtml(currentVac.label)}</strong> en cours (jusqu'au ${escapeHtml(formatIsoFr(currentVac.end))})`;
+    return;
+  }
+  const nextVac = VACANCES_ZONE_C.find(v => v.start > todayIso);
+  if (!nextVac) {
+    banner.innerHTML = "";
+    return;
+  }
+  const dNow = new Date(todayIso + "T12:00:00");
+  const dStart = new Date(nextVac.start + "T12:00:00");
+  const diffDays = Math.round((dStart - dNow) / 86400000);
+  const delayTxt = diffDays === 1 ? "demain" : `dans ${diffDays} jours`;
+  banner.innerHTML = `☀️ Prochaines vacances : <strong>${escapeHtml(nextVac.label)}</strong> (${delayTxt} — du ${escapeHtml(formatIsoFr(nextVac.start))} au ${escapeHtml(formatIsoFr(nextVac.end))})`;
+}
+
+function jumpCalendarToToday() {
+  const now = new Date();
+  calViewDate = new Date(now.getFullYear(), now.getMonth(), 1);
+  selectedDateStr = getLocalTodayIso(now);
+  renderCalendarGrid();
+}
+
+function setAgendaViewMode(mode) {
+  agendaViewMode = mode === "list" ? "list" : "calendar";
+  const calWrap = document.getElementById("agenda-calendar-wrapper");
+  if (calWrap) calWrap.classList.toggle("hidden", agendaViewMode === "list");
+  const btnCal = document.getElementById("btn-agenda-view-cal");
+  const btnList = document.getElementById("btn-agenda-view-list");
+  if (btnCal) btnCal.classList.toggle("active", agendaViewMode === "calendar");
+  if (btnList) btnList.classList.toggle("active", agendaViewMode === "list");
+}
+
+function getEventCountdownBadge(ev, todayIso) {
+  if (ev.Date_Fin < todayIso) return `<span class="badge badge-past">Passé</span>`;
+  if (ev.Date <= todayIso && ev.Date_Fin >= todayIso) {
+    return ev.Date === ev.Date_Fin
+      ? `<span class="badge badge-countdown today">Aujourd'hui</span>`
+      : `<span class="badge badge-countdown today">En cours</span>`;
+  }
+  const dNow = new Date(todayIso + "T12:00:00");
+  const dStart = new Date(ev.Date + "T12:00:00");
+  const diff = Math.round((dStart - dNow) / 86400000);
+  if (diff === 1) return `<span class="badge badge-countdown today">Demain</span>`;
+  if (diff <= 30) return `<span class="badge badge-countdown">Dans ${diff} j</span>`;
+  return "";
+}
+
+function togglePastAgendaEvents() {
+  showPastAgendaEvents = !showPastAgendaEvents;
+  renderAgenda();
+}
+
+function escapeIcsText(str) {
+  return String(str || "")
+    .replace(/\\/g, "\\\\")
+    .replace(/;/g, "\\;")
+    .replace(/,/g, "\\,")
+    .replace(/\r?\n/g, "\\n");
+}
+
+function downloadEventIcs(eventId) {
+  const pool = (adminDashboardData && adminDashboardData.agenda) ? adminDashboardData.agenda : (appData.agenda || []);
+  const raw = pool.find(item => String(item.ID).trim() === String(eventId).trim());
+  if (!raw) return;
+  const ev = normalizeEventRecord(raw);
+  const startDateClean = ev.Date.replace(/-/g, "");
+  const endDateClean = (ev.Date_Fin || ev.Date).replace(/-/g, "");
+  const hasTime = /^\d{2}:\d{2}$/.test(ev.Heure || "");
+  let dtStartLine = `DTSTART;VALUE=DATE:${startDateClean}`;
+  let dtEndLine = "";
+  if (hasTime) {
+    const hStart = ev.Heure.replace(":", "") + "00";
+    dtStartLine = `DTSTART:${startDateClean}T${hStart}`;
+    if (/^\d{2}:\d{2}$/.test(ev.Heure_Fin || "")) {
+      dtEndLine = `DTEND:${endDateClean}T${ev.Heure_Fin.replace(":", "")}00`;
+    } else {
+      const [hh, mm] = ev.Heure.split(":").map(Number);
+      const endH = String((hh + 1) % 24).padStart(2, "0") + String(mm).padStart(2, "0") + "00";
+      dtEndLine = `DTEND:${endDateClean}T${endH}`;
+    }
+  } else {
+    const nextDay = addDays(new Date((ev.Date_Fin || ev.Date) + "T12:00:00"), 1);
+    dtEndLine = `DTEND;VALUE=DATE:${getLocalTodayIso(nextDay).replace(/-/g, "")}`;
+  }
+  const nowStamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+  const desc = [ev.Description || "", ev.Modalites ? ("Modalités : " + ev.Modalites) : ""].filter(Boolean).join("\n");
+  const ics = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//AIPE Ferrieres-en-Brie//PWA//FR",
+    "CALSCALE:GREGORIAN",
+    "BEGIN:VEVENT",
+    `UID:aipe-${String(ev.ID).replace(/[^a-zA-Z0-9-]/g, "")}@ferrieres-en-brie`,
+    `DTSTAMP:${nowStamp}`,
+    dtStartLine,
+    dtEndLine,
+    `SUMMARY:${escapeIcsText(ev.Titre)}`,
+    `LOCATION:${escapeIcsText(ev.Lieu || "Groupe scolaire de la Taffarette")}`,
+    `DESCRIPTION:${escapeIcsText(desc)}`,
+    "END:VEVENT",
+    "END:VCALENDAR"
+  ].join("\r\n");
+
+  const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = `aipe-${ev.Date}-${String(ev.Titre || "evenement").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 32)}.ics`;
+  document.body.appendChild(link);
+  link.click();
+  setTimeout(() => {
+    URL.revokeObjectURL(link.href);
+    link.remove();
+  }, 400);
+}
+
 function renderCalendarGrid() {
+  renderNextVacationBanner();
   const labelEl = document.getElementById("cal-month-label");
   const gridEl = document.getElementById("cal-days-grid");
   if (!labelEl || !gridEl) return;
@@ -1133,8 +1416,7 @@ function renderCalendarGrid() {
     }
   }
 
-  const events = (appData.agenda || [])
-    .map(normalizeEventRecord)
+  const events = getFilteredAgendaEvents()
     .sort((a, b) => {
       const durA = (new Date(a.Date_Fin) - new Date(a.Date));
       const durB = (new Date(b.Date_Fin) - new Date(b.Date));
@@ -1253,7 +1535,7 @@ function renderSelectedDayDetail() {
 
   const vac = getVacationForDate(selectedDateStr);
   const ferie = getHolidayForDate(selectedDateStr);
-  const dayEvents = (appData.agenda || []).filter(ev => isEventOnDate(ev, selectedDateStr));
+  const dayEvents = getFilteredAgendaEvents().filter(ev => isEventOnDate(ev, selectedDateStr));
 
   const dateObj = new Date(selectedDateStr + "T12:00:00");
   const niceDate = dateObj.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -1477,31 +1759,17 @@ function setAgendaFilter(filter, btn) {
   currentAgendaFilter = filter;
   btn.parentElement.querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
   btn.classList.add("active");
+  renderCalendarGrid();
   renderAgenda();
 }
 
-function renderAgenda() {
-  const container = document.getElementById("agenda-list");
-  const todayIso = getLocalTodayIso();
-  let list = (appData.agenda || []).map(normalizeEventRecord);
-  if (currentAgendaFilter !== "Tous") {
-    list = list.filter(ev => ev.Ecole === currentAgendaFilter);
-  }
-  list.sort((a, b) => {
-    const aPast = (a.Date_Fin || a.Date || "") < todayIso;
-    const bPast = (b.Date_Fin || b.Date || "") < todayIso;
-    if (aPast !== bPast) return aPast ? 1 : -1;
-    if (!aPast) return String(a.Date + " " + (a.Heure || "")).localeCompare(String(b.Date + " " + (b.Heure || "")));
-    return String(b.Date + " " + (b.Heure || "")).localeCompare(String(a.Date + " " + (a.Heure || "")));
-  });
-  container.innerHTML = list.length ? list.map(ev => {
-    const isPast = (ev.Date_Fin || ev.Date || "") < todayIso;
-    return `
-    <div class="card event-card-clickable" style="${isPast ? "opacity:0.76;" : ""}" onclick="openEventBubble('${escapeAttr(ev.ID)}')">
+function renderAgendaEventCard(ev, todayIso, isPast) {
+  return `
+    <div class="card event-card-clickable" style="${isPast ? "opacity:0.75;" : ""}" onclick="openEventBubble('${escapeAttr(ev.ID)}')">
       <div class="card-header">
         <span class="card-title">${escapeHtml(ev.Titre)}</span>
         <div style="display:flex; gap:5px; align-items:center; flex-wrap:wrap;">
-          ${isPast ? `<span class="badge badge-past">Passé</span>` : ""}
+          ${getEventCountdownBadge(ev, todayIso)}
           ${getEcoleBadge(ev.Ecole)}
         </div>
       </div>
@@ -1515,11 +1783,55 @@ function renderAgenda() {
         </p>
       ` : ""}
       <div class="prev-card-footer-hint">
-        <span>🔍 Cliquer pour ouvrir le détail${adminSession ? " / Modifier / Supprimer" : ""}</span>
+        <span>🔍 Cliquer pour ouvrir le détail / Ajouter à mon agenda${adminSession ? " / Modifier" : ""}</span>
       </div>
     </div>
   `;
-  }).join("") : `<div class="card"><p>Aucun événement trouvé pour ce filtre.</p></div>`;
+}
+
+function renderAgenda() {
+  const container = document.getElementById("agenda-list");
+  if (!container) return;
+  const todayIso = getLocalTodayIso();
+  const list = getFilteredAgendaEvents();
+
+  const upcoming = list
+    .filter(ev => (ev.Date_Fin || ev.Date || "") >= todayIso)
+    .sort((a, b) => String(a.Date + " " + (a.Heure || "")).localeCompare(String(b.Date + " " + (b.Heure || ""))));
+
+  const past = list
+    .filter(ev => (ev.Date_Fin || ev.Date || "") < todayIso)
+    .sort((a, b) => String(b.Date + " " + (b.Heure || "")).localeCompare(String(a.Date + " " + (a.Heure || ""))));
+
+  let html = "";
+  if (upcoming.length) {
+    let lastMonthKey = "";
+    upcoming.forEach(ev => {
+      const monthKey = String(ev.Date || "").slice(0, 7);
+      if (monthKey && monthKey !== lastMonthKey) {
+        lastMonthKey = monthKey;
+        const mDate = new Date(monthKey + "-15T12:00:00");
+        const mLabel = mDate.toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
+        html += `<h4 class="agenda-month-heading">🗓️ ${escapeHtml(mLabel)}</h4>`;
+      }
+      html += renderAgendaEventCard(ev, todayIso, false);
+    });
+  } else {
+    html += `<div class="card"><p>Aucun événement à venir pour ce filtre.</p></div>`;
+  }
+
+  if (past.length) {
+    html += `
+      <button type="button" class="agenda-past-toggle" onclick="togglePastAgendaEvents()">
+        ${showPastAgendaEvents ? "▲ Masquer les événements passés" : `📜 Voir les événements passés (${past.length})`}
+      </button>
+    `;
+    if (showPastAgendaEvents) {
+      html += `<div style="margin-top:10px;">${past.map(ev => renderAgendaEventCard(ev, todayIso, true)).join("")}</div>`;
+    }
+  }
+
+  container.innerHTML = html;
 }
 
 function openEventBubble(eventId, startInEditMode = false) {
@@ -1614,6 +1926,9 @@ function openEventBubble(eventId, startInEditMode = false) {
           ℹ️ <strong>Modalités :</strong> ${escapeHtml(ev.Modalites)}
         </p>
       ` : ""}
+      <div style="margin-top:14px;">
+        <button type="button" class="btn-ics" onclick="downloadEventIcs('${escapeAttr(ev.ID)}')">📲 Ajouter à mon agenda (.ics)</button>
+      </div>
       ${ev.Auteur_RPE ? `<p style="font-size:0.76rem; color:var(--text-muted); margin-top:12px;">Publié par ${escapeHtml(ev.Auteur_RPE)}</p>` : ""}
       ${adminSession ? `
         <div class="admin-actions" style="margin-top:16px; padding-top:12px; border-top:1px solid var(--border);">
@@ -1744,17 +2059,153 @@ async function deleteEventFromBubble(eventId) {
   }
 }
 
-// ================= 5. PRÉVENTION & BULLE DÉTAILLÉE =================
+// ================= 5. PRÉVENTION : PAGE DÉDIÉE, RECHERCHE, GALERIE & ÉDITION DIRECTE =================
+function getExistingPreventionThemes() {
+  return Array.from(new Set(
+    (appData.prevention || [])
+      .map(p => String(p.Theme || "").trim())
+      .filter(Boolean)
+  ));
+}
+
+function populatePrevThemeSelect(selectId, newInputId, selectedTheme) {
+  const sel = document.getElementById(selectId);
+  const newInp = document.getElementById(newInputId);
+  if (!sel) return;
+  const themes = getExistingPreventionThemes();
+  const options = themes.map(th =>
+    `<option value="${escapeAttr(th)}" ${selectedTheme === th ? "selected" : ""}>${escapeHtml(th)}</option>`
+  );
+  options.push(`<option value="__NEW__">➕ Créer un nouveau thème…</option>`);
+  sel.innerHTML = options.join("");
+
+  if (themes.length === 0) {
+    sel.value = "__NEW__";
+    if (newInp) {
+      newInp.classList.remove("hidden");
+      newInp.required = true;
+      newInp.value = selectedTheme || "";
+    }
+  } else if (selectedTheme && !themes.includes(selectedTheme)) {
+    sel.value = "__NEW__";
+    if (newInp) {
+      newInp.classList.remove("hidden");
+      newInp.required = true;
+      newInp.value = selectedTheme;
+    }
+  } else {
+    sel.value = selectedTheme || themes[0];
+    if (newInp) {
+      newInp.classList.add("hidden");
+      newInp.required = false;
+      newInp.value = "";
+    }
+  }
+}
+
+function handlePrevThemeSelectChange(mode) {
+  const sel = document.getElementById(mode === "detail" ? "prev-edit-theme-select" : "prev-quick-theme-select");
+  const newInp = document.getElementById(mode === "detail" ? "prev-edit-theme-new" : "prev-quick-theme-new");
+  if (!sel || !newInp) return;
+  const isNew = sel.value === "__NEW__";
+  newInp.classList.toggle("hidden", !isNew);
+  newInp.required = isNew;
+  if (isNew) newInp.focus();
+}
+
+function resolveSelectedPrevTheme(mode) {
+  const sel = document.getElementById(mode === "detail" ? "prev-edit-theme-select" : "prev-quick-theme-select");
+  const newInp = document.getElementById(mode === "detail" ? "prev-edit-theme-new" : "prev-quick-theme-new");
+  if (!sel) return "";
+  if (sel.value === "__NEW__") {
+    return String(newInp ? newInp.value : "").trim();
+  }
+  return String(sel.value || "").trim();
+}
+
+function renderPrevImagePreviews(mode) {
+  const arr = mode === "detail" ? editPrevImages : uploadedPrevImages;
+  const hiddenInp = document.getElementById(mode === "detail" ? "prev-edit-images-input" : "prev-images-drive-input");
+  const box = document.getElementById(mode === "detail" ? "prev-edit-paste-preview" : "prev-paste-preview");
+  if (hiddenInp) hiddenInp.value = arr.join(",");
+  if (!box) return;
+  box.innerHTML = arr.map((url, idx) => `
+    <div class="paste-thumb-wrap">
+      <img src="${escapeAttr(url)}" alt="Aperçu ${idx + 1}" onclick="openImageLightbox('${escapeAttr(url)}', 'Aperçu image prévention')">
+      <button type="button" class="paste-thumb-remove" title="Retirer cette image" onclick="removePrevUploadedImage('${mode}', ${idx})">×</button>
+    </div>
+  `).join("");
+}
+
+function removePrevUploadedImage(mode, idx) {
+  if (!adminSession) return;
+  if (mode === "detail") {
+    editPrevImages.splice(idx, 1);
+  } else {
+    uploadedPrevImages.splice(idx, 1);
+  }
+  renderPrevImagePreviews(mode);
+}
+
+function uploadPreventionImageFile(file, mode) {
+  if (!file || !adminSession) return;
+  const reader = new FileReader();
+  reader.onload = async ev => {
+    showSyncPill("⏳ Optimisation et envoi de l'image...");
+    const url = await uploadImageToDriveEndpoint("uploadPreventionImage", file, ev.target.result);
+    if (url) {
+      if (mode === "detail") editPrevImages.push(url);
+      else uploadedPrevImages.push(url);
+      renderPrevImagePreviews(mode);
+      showSyncPill("✅ Image ajoutée", true);
+    } else {
+      hideSyncPill();
+    }
+  };
+  reader.readAsDataURL(file);
+}
+
+function handlePrevFileSelect(e, mode) {
+  const files = e.target.files ? Array.from(e.target.files) : [];
+  files.forEach(file => uploadPreventionImageFile(file, mode));
+  e.target.value = "";
+}
+
 function setPreventionTheme(theme, btn) {
   currentPrevTheme = theme;
-  btn.parentElement.querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
-  btn.classList.add("active");
+  if (btn && btn.parentElement) {
+    btn.parentElement.querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
+    btn.classList.add("active");
+  }
   renderPrevention();
+}
+
+function setPreventionNiveau(niveau, btn) {
+  currentPrevNiveau = niveau;
+  if (btn && btn.parentElement) {
+    btn.parentElement.querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
+    btn.classList.add("active");
+  }
+  renderPrevention();
+}
+
+function setPreventionSearch(val) {
+  currentPrevSearch = String(val || "").trim().toLowerCase();
+  renderPrevention();
+}
+
+function matchesPrevNiveau(ficheNiveau, selectedNiveau) {
+  if (selectedNiveau === "Tous") return true;
+  const n = String(ficheNiveau || "Tous niveaux").toLowerCase();
+  if (n.includes("tous")) return true;
+  if (selectedNiveau === "Maternelle") return n.includes("matern");
+  if (selectedNiveau === "Elementaire") return n.includes("elem") || n.includes("élém");
+  return true;
 }
 
 function renderPreventionFilterBar() {
   const bar = document.getElementById("prevention-filter-bar");
-  const themes = Array.from(new Set((appData.prevention || []).map(p => String(p.Theme || "").trim()).filter(Boolean)));
+  const themes = getExistingPreventionThemes();
   if (currentPrevTheme !== "Tous" && !themes.includes(currentPrevTheme)) {
     currentPrevTheme = "Tous";
   }
@@ -1766,39 +2217,73 @@ function renderPreventionFilterBar() {
       `).join("")}
     `;
   }
-  const datalist = document.getElementById("prev-themes-datalist");
-  if (datalist) {
-    const defaults = ["Mon corps m'appartient", "Mes émotions", "Le respect des autres", "Je peux demander de l'aide", "Harcèlement", "Écrans & Numérique", "Sommeil & Santé", "Émotions & Bien-être"];
-    const merged = Array.from(new Set([...themes, ...defaults]));
-    datalist.innerHTML = merged.map(th => `<option value="${escapeAttr(th)}"></option>`).join("");
-  }
+  populatePrevThemeSelect("prev-quick-theme-select", "prev-quick-theme-new", null);
+}
+
+function estimateReadingMinutes(text) {
+  const words = String(text || "").trim().split(/\s+/).filter(Boolean).length;
+  return Math.max(1, Math.round(words / 180));
 }
 
 function renderPrevention() {
   renderPreventionFilterBar();
   const container = document.getElementById("prevention-list");
+  if (!container) return;
+
+  if (activePreventionId) {
+    renderPreventionDetailPage();
+  }
+
   if (isLoadingPublicData && !hasLoadedLiveData) {
     container.innerHTML = `<div class="card"><p style="color:var(--text-muted);">⏳ Chargement des fiches prévention...</p></div>`;
     return;
   }
+
   let list = appData.prevention || [];
   if (currentPrevTheme !== "Tous") {
-    list = list.filter(p => p.Theme === currentPrevTheme);
+    list = list.filter(p => String(p.Theme || "").trim() === currentPrevTheme);
   }
+  if (currentPrevNiveau !== "Tous") {
+    list = list.filter(p => matchesPrevNiveau(p.Niveau, currentPrevNiveau));
+  }
+  if (currentPrevSearch) {
+    list = list.filter(p => {
+      const hay = `${p.Titre_Fiche || ""} ${p.Theme || ""} ${p.Niveau || ""} ${p.Contenu_Adulte_Enfant || ""} ${p.Ressource_Livre_Lien || ""}`.toLowerCase();
+      return hay.includes(currentPrevSearch);
+    });
+  }
+
   container.innerHTML = list.length ? list.map(p => {
-    const excerpt = String(p.Contenu_Adulte_Enfant || "").slice(0, 150) + (String(p.Contenu_Adulte_Enfant || "").length > 150 ? "..." : "");
+    const rawBody = String(p.Contenu_Adulte_Enfant || "");
+    const excerpt = rawBody.slice(0, 140) + (rawBody.length > 140 ? "..." : "");
+    const images = String(p.Images_Drive || "").split(",").map(s => safeUrl(s, true)).filter(Boolean);
+    const attachments = String(p.Pieces_Jointes || "").split(",").map(s => safeUrl(s, false)).filter(Boolean);
+    const mins = estimateReadingMinutes(rawBody);
+    const metaPills = [
+      `<span class="prev-meta-pill">🎯 ${escapeHtml(p.Niveau || "Tous niveaux")}</span>`,
+      `<span class="prev-meta-pill">⏱️ ${mins} min</span>`,
+      images.length ? `<span class="prev-meta-pill">🖼️ ${images.length} image${images.length > 1 ? "s" : ""}</span>` : "",
+      attachments.length ? `<span class="prev-meta-pill">📎 ${attachments.length} lien${attachments.length > 1 ? "s" : ""}</span>` : "",
+      p.Ressource_Livre_Lien ? `<span class="prev-meta-pill">📚 Ressource</span>` : ""
+    ].filter(Boolean).join("");
+
     return `
-      <div class="card event-card-clickable" onclick="openPreventionBubble('${escapeAttr(p.ID)}')">
-        <div class="card-header">
-          <span class="card-title">${escapeHtml(p.Titre_Fiche)}</span>
-          <span class="badge badge-mat">${escapeHtml(p.Theme)}</span>
+      <div class="card event-card-clickable" onclick="openPreventionArticle('${escapeAttr(p.ID)}')">
+        <div class="prev-card-inner">
+          ${images.length ? `<img src="${escapeAttr(images[0])}" alt="${escapeAttr(p.Titre_Fiche)}" class="prev-card-thumb" loading="lazy">` : ""}
+          <div style="flex:1; min-width:0;">
+            <div class="card-header">
+              <span class="card-title">${escapeHtml(p.Titre_Fiche)}</span>
+              <span class="badge badge-mat">${escapeHtml(p.Theme)}</span>
+            </div>
+            <p style="font-size:0.88rem; color:var(--text);">${escapeHtml(excerpt)}</p>
+            <div class="prev-meta-pills">${metaPills}</div>
+            <div class="prev-card-footer-hint">📖 Lire la fiche complète →</div>
+          </div>
         </div>
-        <p style="font-size:0.78rem; font-weight:700; color:var(--primary-dark); margin-bottom:6px;">🎯 Niveau : ${escapeHtml(p.Niveau || "Tous niveaux")}</p>
-        <p style="font-size:0.89rem; color:var(--text);">${escapeHtml(excerpt)}</p>
-        <div class="prev-card-footer-hint">🔍 Cliquer pour ouvrir la fiche complète & les ressources${adminSession ? " / Modifier / Supprimer" : ""}</div>
       </div>
     `;
-  }).join("") : `<div class="card"><p>Aucune fiche prévention dans ce thème.</p></div>`;
+  }).join("") : `<div class="card"><p>Aucune fiche prévention trouvée pour ces critères.</p></div>`;
 }
 
 function trackPreventionConsultation() {
@@ -1809,79 +2294,405 @@ function trackPreventionConsultation() {
   }).catch(() => {});
 }
 
+function linkifyEscapedText(escapedText) {
+  return escapedText.replace(/(https?:\/\/[^\s<]+)/g, url => {
+    const clean = safeUrl(url, false);
+    if (!clean) return url;
+    return `<a href="${escapeAttr(clean)}" target="_blank" rel="noopener noreferrer" class="link-btn" style="text-decoration:underline; word-break:break-word;">${url}</a>`;
+  });
+}
+
+function formatPreventionArticleBody(rawText) {
+  const lines = String(rawText || "").split(/\r?\n/);
+  let html = "";
+  let inList = false;
+
+  const flushList = () => {
+    if (inList) {
+      html += "</ul>";
+      inList = false;
+    }
+  };
+
+  lines.forEach(rawLine => {
+    const line = rawLine.trim();
+    if (!line) {
+      flushList();
+      return;
+    }
+    const bulletMatch = /^([-•*]|\d+[.)])\s+(.+)$/.exec(line);
+    if (bulletMatch) {
+      if (!inList) {
+        html += "<ul>";
+        inList = true;
+      }
+      html += `<li>${linkifyEscapedText(escapeHtml(bulletMatch[2]))}</li>`;
+      return;
+    }
+    flushList();
+    if (/^(côté enfant|mots pour|comment en parler|à dire|astuce|repère|conseil)/i.test(line)) {
+      const colonIdx = line.indexOf(":");
+      if (colonIdx !== -1 && colonIdx < 42) {
+        const heading = escapeHtml(line.slice(0, colonIdx + 1));
+        const rest = linkifyEscapedText(escapeHtml(line.slice(colonIdx + 1).trim()));
+        html += `<div class="prev-callout-box"><strong>🗣️ ${heading}</strong> ${rest}</div>`;
+      } else {
+        html += `<div class="prev-callout-box"><strong>🗣️ ${linkifyEscapedText(escapeHtml(line))}</strong></div>`;
+      }
+      return;
+    }
+    html += `<p>${linkifyEscapedText(escapeHtml(line))}</p>`;
+  });
+  flushList();
+  return html || `<p>${escapeHtml(rawText || "")}</p>`;
+}
+
 function formatResourceTextOrLink(rawVal) {
   const txt = String(rawVal || "").trim();
   if (!txt) return "";
-  const url = safeUrl(txt, false);
-  if (url) {
-    return `<a href="${escapeAttr(url)}" target="_blank" rel="noopener noreferrer" class="link-btn" style="text-decoration:underline;">${escapeHtml(url)}</a>`;
-  }
-  return escapeHtml(txt);
+  return linkifyEscapedText(escapeHtml(txt));
 }
 
-function openPreventionBubble(id) {
+function openPreventionArticle(id, startInEditMode = false) {
   const pool = (adminDashboardData && adminDashboardData.prevention) ? adminDashboardData.prevention : (appData.prevention || []);
   const p = pool.find(item => String(item.ID).trim() === String(id).trim());
   if (!p) return;
 
-  trackPreventionConsultation();
+  activePreventionId = String(p.ID);
+  isEditingPreventionDetail = Boolean(startInEditMode && adminSession);
+
+  if (!isEditingPreventionDetail) {
+    trackPreventionConsultation();
+  }
+
+  const listView = document.getElementById("prevention-list-view");
+  const detailView = document.getElementById("prevention-detail-view");
+  if (listView) listView.classList.add("hidden");
+  if (detailView) detailView.classList.remove("hidden");
+
+  try {
+    history.replaceState(null, "", "#prevention-" + encodeURIComponent(activePreventionId));
+  } catch (e) {}
+
+  renderPreventionDetailPage();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function openPreventionBubble(id) {
+  openPreventionArticle(id, false);
+}
+
+function closePreventionArticle() {
+  activePreventionId = null;
+  isEditingPreventionDetail = false;
+  const listView = document.getElementById("prevention-list-view");
+  const detailView = document.getElementById("prevention-detail-view");
+  if (detailView) {
+    detailView.classList.add("hidden");
+    detailView.innerHTML = "";
+  }
+  if (listView) listView.classList.remove("hidden");
+  if (String(window.location.hash || "").startsWith("#prevention-")) {
+    try {
+      history.replaceState(null, "", window.location.pathname + window.location.search);
+    } catch (e) {}
+  }
+}
+
+function sharePreventionArticle(id) {
+  const pool = appData.prevention || [];
+  const p = pool.find(item => String(item.ID).trim() === String(id).trim());
+  const shareUrl = window.location.origin + window.location.pathname + "#prevention-" + encodeURIComponent(id);
+  const title = p ? ("AIPE Ferrières-en-Brie — " + p.Titre_Fiche) : "Fiche Prévention AIPE";
+  const text = p ? `Fiche prévention (${p.Theme}) : ${p.Titre_Fiche}` : "Découvrez cette fiche prévention AIPE";
+
+  if (navigator.share) {
+    navigator.share({ title, text, url: shareUrl }).catch(() => {});
+    return;
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(shareUrl).then(() => {
+      showSyncPill("🔗 Lien de la fiche copié !", true);
+    }).catch(() => {
+      prompt("Copiez ce lien pour partager la fiche :", shareUrl);
+    });
+  } else {
+    prompt("Copiez ce lien pour partager la fiche :", shareUrl);
+  }
+}
+
+function renderPreventionDetailPage() {
+  const detailView = document.getElementById("prevention-detail-view");
+  if (!detailView || !activePreventionId) return;
+
+  const pool = (adminDashboardData && adminDashboardData.prevention) ? adminDashboardData.prevention : (appData.prevention || []);
+  const p = pool.find(item => String(item.ID).trim() === String(activePreventionId).trim());
+  if (!p) {
+    closePreventionArticle();
+    return;
+  }
 
   const images = String(p.Images_Drive || "").split(",").map(s => safeUrl(s, true)).filter(Boolean);
   const attachments = String(p.Pieces_Jointes || "").split(",").map(s => safeUrl(s, false)).filter(Boolean);
 
-  const imagesHtml = images.length ? `
-    <div style="display:grid; gap:10px; margin:14px 0;">
-      ${images.map(url => `<img src="${escapeAttr(url)}" alt="Illustration prévention" loading="lazy" style="width:100%; border-radius:12px; border:1px solid var(--border);">`).join("")}
+  if (isEditingPreventionDetail && adminSession) {
+    editPrevImages = [...images];
+    detailView.innerHTML = `
+      <div class="prev-detail-topbar">
+        <button type="button" class="btn-back-prev" onclick="openPreventionArticle('${escapeAttr(p.ID)}', false)">← Annuler l'édition</button>
+        <span class="badge badge-both">Mode édition RPE</span>
+      </div>
+      <div class="card" style="border:2px solid var(--primary);">
+        <h3 style="color:var(--primary-dark); margin-bottom:12px;">✏️ Modifier la fiche Prévention</h3>
+        <form id="prev-detail-edit-form" onsubmit="submitPrevDetailEdit(event, '${escapeAttr(p.ID)}')">
+          <div class="form-row-2">
+            <div class="form-group">
+              <label>Thème *</label>
+              <select id="prev-edit-theme-select" class="form-control" required onchange="handlePrevThemeSelectChange('detail')"></select>
+              <input type="text" id="prev-edit-theme-new" class="form-control hidden" style="margin-top:6px;" placeholder="Nom du nouveau thème">
+            </div>
+            <div class="form-group">
+              <label>Niveau *</label>
+              <select name="Niveau" class="form-control" required>
+                <option value="Tous niveaux" ${(!p.Niveau || p.Niveau === "Tous niveaux") ? "selected" : ""}>Tous niveaux</option>
+                <option value="Maternelle" ${p.Niveau === "Maternelle" ? "selected" : ""}>Maternelle</option>
+                <option value="Elementaire" ${p.Niveau === "Elementaire" ? "selected" : ""}>Élémentaire</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Titre de la fiche *</label>
+            <input type="text" name="Titre_Fiche" class="form-control" value="${escapeHtml(p.Titre_Fiche || "")}" required>
+          </div>
+          <div class="form-group">
+            <label>Contenu détaillé *</label>
+            <textarea name="Contenu_Adulte_Enfant" class="form-control" rows="7" required>${escapeHtml(p.Contenu_Adulte_Enfant || "")}</textarea>
+          </div>
+          <div class="form-group">
+            <label>Images / affiches (Ctrl+V ou sélection fichier)</label>
+            <div id="prev-edit-paste-zone" class="paste-drop-zone" tabindex="0">
+              📋 Cliquez ici et faites <strong>Ctrl+V</strong> pour ajouter une image<br>
+              <input type="file" accept="image/*" multiple style="margin-top:6px; font-size:0.8rem;" onchange="handlePrevFileSelect(event, 'detail')">
+            </div>
+            <input type="hidden" name="Images_Drive" id="prev-edit-images-input" value="${escapeAttr(editPrevImages.join(","))}">
+            <div id="prev-edit-paste-preview" class="paste-preview-grid"></div>
+          </div>
+          <div class="form-group">
+            <label>Livre ou lien ressource (optionnel)</label>
+            <input type="text" name="Ressource_Livre_Lien" class="form-control" value="${escapeHtml(p.Ressource_Livre_Lien || "")}">
+          </div>
+          <div class="form-group">
+            <label>Liens complémentaires / PDF (séparés par des virgules)</label>
+            <input type="text" name="Pieces_Jointes" class="form-control" value="${escapeHtml(p.Pieces_Jointes || "")}">
+          </div>
+          <div class="admin-actions">
+            <button type="submit" id="prev-detail-save-btn" class="btn-primary">💾 Enregistrer les modifications</button>
+            <button type="button" class="chip" onclick="openPreventionArticle('${escapeAttr(p.ID)}', false)">Annuler</button>
+          </div>
+        </form>
+      </div>
+    `;
+    populatePrevThemeSelect("prev-edit-theme-select", "prev-edit-theme-new", p.Theme || "");
+    renderPrevImagePreviews("detail");
+    const editPasteZone = document.getElementById("prev-edit-paste-zone");
+    if (editPasteZone) {
+      editPasteZone.addEventListener("paste", e => {
+        const items = (e.clipboardData || e.originalEvent.clipboardData).items;
+        for (let i = 0; i < items.length; i++) {
+          if (items[i].type.indexOf("image") !== -1) {
+            uploadPreventionImageFile(items[i].getAsFile(), "detail");
+          }
+        }
+      });
+    }
+    return;
+  }
+
+  const mins = estimateReadingMinutes(p.Contenu_Adulte_Enfant);
+  const galleryHtml = images.length ? `
+    <div class="card">
+      <h4 style="color:var(--primary-dark); margin-bottom:4px;">🖼️ Supports visuels & illustrations</h4>
+      <p style="font-size:0.8rem; color:var(--text-muted);">Touchez une image pour l'agrandir en plein écran.</p>
+      <div class="prev-gallery-grid">
+        ${images.map((url, idx) => `
+          <div class="prev-gallery-item" onclick="openImageLightbox('${escapeAttr(url)}', '${escapeAttr(p.Titre_Fiche + " — Image " + (idx + 1))}')">
+            <img src="${escapeAttr(url)}" alt="Illustration ${idx + 1} — ${escapeAttr(p.Titre_Fiche)}" loading="lazy">
+            <div class="prev-gallery-hint">🔍 Agrandir</div>
+          </div>
+        `).join("")}
+      </div>
     </div>
   ` : "";
 
   const attachHtml = attachments.length ? `
-    <div style="margin-top:12px; display:flex; flex-direction:column; gap:6px;">
-      <strong>📎 Pièces jointes :</strong>
-      ${attachments.map((url, idx) => `<a href="${escapeAttr(url)}" target="_blank" rel="noopener noreferrer" class="btn-edit">📄 Ouvrir le document ${idx + 1}</a>`).join("")}
+    <div class="card">
+      <h4 style="color:var(--primary-dark); margin-bottom:8px;">📎 Liens & documents complémentaires</h4>
+      <div style="display:flex; flex-direction:column; gap:8px;">
+        ${attachments.map((url, idx) => `
+          <a href="${escapeAttr(url)}" target="_blank" rel="noopener noreferrer" class="btn-edit" style="text-decoration:none; display:inline-flex; align-items:center; justify-content:space-between;">
+            <span>📄 Document / Ressource ${idx + 1}</span>
+            <span>↗</span>
+          </a>
+        `).join("")}
+      </div>
     </div>
   ` : "";
 
-  const body = document.getElementById("prev-modal-body");
-  body.innerHTML = `
-    <div style="padding-right:40px; margin-bottom:10px; display:flex; flex-wrap:wrap; gap:6px;">
-      <span class="badge badge-mat">${escapeHtml(p.Theme)}</span>
-      <span class="badge badge-both">${escapeHtml(p.Niveau || "Tous niveaux")}</span>
+  const related = (appData.prevention || []).filter(item =>
+    String(item.ID) !== String(p.ID) && String(item.Theme || "").trim() === String(p.Theme || "").trim()
+  );
+
+  const relatedHtml = related.length ? `
+    <div style="margin-top:18px;">
+      <h3 class="section-title">💛 Sur le même thème : ${escapeHtml(p.Theme)}</h3>
+      <div class="prev-related-grid">
+        ${related.map(rel => `
+          <div class="card event-card-clickable" onclick="openPreventionArticle('${escapeAttr(rel.ID)}')">
+            <div class="card-title" style="margin-bottom:4px;">${escapeHtml(rel.Titre_Fiche)}</div>
+            <p style="font-size:0.78rem; color:var(--primary-dark); font-weight:700;">🎯 ${escapeHtml(rel.Niveau || "Tous niveaux")}</p>
+            <div class="prev-card-footer-hint">📖 Ouvrir →</div>
+          </div>
+        `).join("")}
+      </div>
     </div>
-    <h3 id="prev-modal-title" style="font-size:1.2rem; color:var(--primary-dark); margin-bottom:10px;">${escapeHtml(p.Titre_Fiche)}</h3>
-    <div style="font-size:0.94rem; white-space:pre-line; line-height:1.6;">${escapeHtml(p.Contenu_Adulte_Enfant)}</div>
-    ${imagesHtml}
+  ` : "";
+
+  detailView.innerHTML = `
+    <div class="prev-detail-topbar">
+      <button type="button" class="btn-back-prev" onclick="closePreventionArticle()">← Retour aux fiches</button>
+      <div style="display:flex; gap:6px; flex-wrap:wrap;">
+        <button type="button" class="btn-edit" onclick="sharePreventionArticle('${escapeAttr(p.ID)}')">📤 Partager</button>
+        ${adminSession ? `
+          <button type="button" class="btn-edit" onclick="openPreventionArticle('${escapeAttr(p.ID)}', true)">✏️ Modifier</button>
+          <button type="button" class="btn-del" onclick="deletePreventionFromDetail('${escapeAttr(p.ID)}')">🗑️ Supprimer</button>
+        ` : ""}
+      </div>
+    </div>
+
+    <div class="prev-article-hero">
+      <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
+        <span class="badge badge-mat">${escapeHtml(p.Theme)}</span>
+        <span class="badge badge-both">🎯 ${escapeHtml(p.Niveau || "Tous niveaux")}</span>
+        <span class="prev-meta-pill">⏱️ ${mins} min de lecture</span>
+      </div>
+      <h2 class="prev-article-title">${escapeHtml(p.Titre_Fiche)}</h2>
+      ${p.Auteur_RPE ? `<p style="font-size:0.78rem; color:var(--text-muted);">Préparé par ${escapeHtml(p.Auteur_RPE)} — AIPE Ferrières-en-Brie</p>` : ""}
+    </div>
+
+    <article class="prev-article-body">
+      ${formatPreventionArticleBody(p.Contenu_Adulte_Enfant)}
+    </article>
+
+    ${galleryHtml}
+
     ${p.Ressource_Livre_Lien ? `
-      <div style="margin-top:14px; background:var(--primary-light); padding:10px 12px; border-radius:10px; font-size:0.86rem;">
-        📚 <strong>Ressource recommandée :</strong> ${formatResourceTextOrLink(p.Ressource_Livre_Lien)}
+      <div class="card" style="background:var(--primary-light); border-color:#B6E0E7;">
+        <h4 style="color:var(--primary-dark); margin-bottom:6px;">📚 Ressource & lecture recommandée</h4>
+        <p style="font-size:0.9rem; color:var(--text);">${formatResourceTextOrLink(p.Ressource_Livre_Lien)}</p>
       </div>
     ` : ""}
+
     ${attachHtml}
-    ${adminSession ? `
-      <div class="admin-actions" style="margin-top:16px; padding-top:12px; border-top:1px solid var(--border);">
-        <button type="button" class="btn-edit" onclick="editPreventionFromBubble('${escapeAttr(p.ID)}')">✏️ Modifier cette fiche</button>
-        <button type="button" class="btn-del" onclick="deletePreventionFromBubble('${escapeAttr(p.ID)}')">🗑️ Supprimer</button>
-      </div>
-    ` : ""}
+    ${relatedHtml}
   `;
-
-  const backdrop = document.getElementById("prev-modal-backdrop");
-  backdrop.classList.add("open");
-  document.body.style.overflow = "hidden";
 }
 
-function editPreventionFromBubble(id) {
+async function submitPrevDetailEdit(e, id) {
+  e.preventDefault();
   if (!adminSession) return;
-  closePreventionBubble();
-  navigateTo("admin");
-  selectAdminTabByName("Prevention");
-  openAdminItemForm("Prevention", id);
+  const themeVal = resolveSelectedPrevTheme("detail");
+  if (!themeVal) {
+    alert("⚠️ Merci de choisir ou saisir un thème.");
+    return;
+  }
+  const fd = Object.fromEntries(new FormData(e.target).entries());
+  const item = {
+    Theme: themeVal,
+    Niveau: fd.Niveau,
+    Titre_Fiche: fd.Titre_Fiche,
+    Contenu_Adulte_Enfant: fd.Contenu_Adulte_Enfant,
+    Images_Drive: editPrevImages.join(","),
+    Ressource_Livre_Lien: fd.Ressource_Livre_Lien || "",
+    Pieces_Jointes: fd.Pieces_Jointes || ""
+  };
+
+  const prevSnapshot = JSON.parse(JSON.stringify(appData.prevention || []));
+  appData.prevention = (appData.prevention || []).map(p => String(p.ID) === String(id) ? { ...p, ...item } : p);
+  if (adminDashboardData && adminDashboardData.prevention) {
+    adminDashboardData.prevention = adminDashboardData.prevention.map(p => String(p.ID) === String(id) ? { ...p, ...item } : p);
+  }
+  isEditingPreventionDetail = false;
+  renderPrevention();
+
+  if (!API_URL) return;
+  showSyncPill("⏳ Enregistrement de la fiche...");
+  try {
+    const res = await fetch(API_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "editItem",
+        identifiant: adminSession.identifiant,
+        motDePasse: adminSession.motDePasse,
+        table: "Prevention",
+        id,
+        item
+      })
+    });
+    const json = await res.json();
+    if (json.status === "success") {
+      adminDashboardData = json.adminData;
+      if (json.publicData) applyPublicPayload(json.publicData);
+      showSyncPill("✅ Fiche mise à jour !", true);
+    } else {
+      appData.prevention = prevSnapshot;
+      renderPrevention();
+      hideSyncPill();
+      alert("❌ " + (json.message || "Erreur lors de la modification."));
+    }
+  } catch (err) {
+    appData.prevention = prevSnapshot;
+    renderPrevention();
+    hideSyncPill();
+    alert("❌ Erreur de connexion lors de la modification de la fiche.");
+  }
 }
 
-async function deletePreventionFromBubble(id) {
-  if (!adminSession) return;
-  closePreventionBubble();
-  await adminDeleteItem("Prevention", id);
+async function deletePreventionFromDetail(id) {
+  if (!adminSession || !confirm("Supprimer définitivement cette fiche prévention ?")) return;
+  const prevSnapshot = JSON.parse(JSON.stringify(appData.prevention || []));
+  appData.prevention = (appData.prevention || []).filter(p => String(p.ID) !== String(id));
+  closePreventionArticle();
+  renderPrevention();
+  if (!API_URL) return;
+  showSyncPill("⏳ Suppression...");
+  try {
+    const res = await fetch(API_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "deleteItem",
+        identifiant: adminSession.identifiant,
+        motDePasse: adminSession.motDePasse,
+        table: "Prevention",
+        id
+      })
+    });
+    const json = await res.json();
+    if (json.status === "success") {
+      adminDashboardData = json.adminData;
+      if (json.publicData) applyPublicPayload(json.publicData);
+      showSyncPill("✅ Fiche supprimée", true);
+    } else {
+      appData.prevention = prevSnapshot;
+      renderPrevention();
+      hideSyncPill();
+      alert("❌ " + (json.message || "Impossible de supprimer cette fiche."));
+    }
+  } catch (err) {
+    appData.prevention = prevSnapshot;
+    renderPrevention();
+    hideSyncPill();
+    alert("❌ Erreur de connexion lors de la suppression.");
+  }
 }
 
 function closePreventionBubble() {
@@ -1903,27 +2714,43 @@ function togglePrevQuickAdd(force) {
   box.classList.toggle("hidden", !show);
   if (show) {
     uploadedPrevImages = [];
-    document.getElementById("prev-images-drive-input").value = "";
-    document.getElementById("prev-paste-preview").innerHTML = "";
+    populatePrevThemeSelect("prev-quick-theme-select", "prev-quick-theme-new", null);
+    renderPrevImagePreviews("quick");
   }
 }
 
 async function submitPrevQuickForm(e) {
   e.preventDefault();
   if (!adminSession) return;
-  const btn = document.getElementById("prev-quick-submit-btn");
-  if (btn.disabled) return;
-  btn.disabled = true;
-  btn.textContent = "⏳ Publication...";
+  const themeVal = resolveSelectedPrevTheme("quick");
+  if (!themeVal) {
+    alert("⚠️ Merci de choisir ou saisir un thème.");
+    return;
+  }
+  const fd = Object.fromEntries(new FormData(e.target).entries());
+  const item = {
+    Theme: themeVal,
+    Niveau: fd.Niveau,
+    Titre_Fiche: fd.Titre_Fiche,
+    Contenu_Adulte_Enfant: fd.Contenu_Adulte_Enfant,
+    Images_Drive: uploadedPrevImages.join(","),
+    Ressource_Livre_Lien: fd.Ressource_Livre_Lien || "",
+    Pieces_Jointes: fd.Pieces_Jointes || ""
+  };
 
-  const item = Object.fromEntries(new FormData(e.target).entries());
+  const prevSnapshot = JSON.parse(JSON.stringify(appData.prevention || []));
+  const tempId = "TEMP-" + Date.now();
+  appData.prevention = [
+    ...(appData.prevention || []),
+    { ID: tempId, ...item, Statut: "Actif", Auteur_RPE: adminSession.nomAffiche }
+  ];
+  e.target.reset();
+  togglePrevQuickAdd(false);
+  renderPrevention();
+
+  if (!API_URL) return;
+  showSyncPill("⏳ Publication de la fiche...");
   try {
-    if (!API_URL) {
-      syncLocalDemoAfterChange("Prevention", "add", null, item);
-      togglePrevQuickAdd(false);
-      renderAll();
-      return;
-    }
     const res = await fetch(API_URL, {
       method: "POST",
       body: JSON.stringify({
@@ -1937,17 +2764,19 @@ async function submitPrevQuickForm(e) {
     const json = await res.json();
     if (json.status === "success") {
       adminDashboardData = json.adminData;
-      e.target.reset();
-      togglePrevQuickAdd(false);
       if (json.publicData) applyPublicPayload(json.publicData);
+      showSyncPill("✅ Fiche prévention publiée !", true);
     } else {
+      appData.prevention = prevSnapshot;
+      renderPrevention();
+      hideSyncPill();
       alert("❌ " + (json.message || "Erreur lors de la publication de la fiche."));
     }
   } catch (err) {
+    appData.prevention = prevSnapshot;
+    renderPrevention();
+    hideSyncPill();
     alert("❌ Erreur de connexion lors de la publication de la fiche.");
-  } finally {
-    btn.disabled = false;
-    btn.textContent = "💾 Publier la fiche";
   }
 }
 
@@ -2122,6 +2951,9 @@ async function submitAdminLogin(e) {
     const json = await res.json();
     if (json.status === "success") {
       adminSession = { identifiant, motDePasse, nomAffiche: json.admin.nomAffiche, role: json.admin.role };
+      try {
+        sessionStorage.setItem(ADMIN_SESSION_STORAGE_KEY, JSON.stringify(adminSession));
+      } catch (se) {}
       adminDashboardData = json.adminData;
       if (json.publicData) applyPublicPayload(json.publicData);
       closeAdminLoginModal();
@@ -2145,7 +2977,11 @@ function logoutAdmin() {
   adminSession = null;
   adminDashboardData = null;
   previewThemeId = null;
+  isEditingPreventionDetail = false;
   currentAdminTab = "questions";
+  try {
+    sessionStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
+  } catch (se) {}
   closeHomeActuBox();
   closeEquipeQuickForm();
   toggleMenuEditor(false);
@@ -2276,11 +3112,25 @@ function openAdminItemForm(table, id) {
       <div class="form-group"><label>Contenu *</label><textarea name="Contenu" class="form-control" rows="3" required>${escapeHtml(item.Contenu || "")}</textarea></div>
     `;
   } else if (table === "Prevention") {
+    const existingThemes = getExistingPreventionThemes();
+    const curTheme = item.Theme || existingThemes[0] || "";
+    const themeOpts = existingThemes.map(th => `<option value="${escapeAttr(th)}" ${curTheme === th ? "selected" : ""}>${escapeHtml(th)}</option>`).join("");
     fieldsHtml = `
       <div class="form-group"><label>Titre de la fiche *</label><input name="Titre_Fiche" class="form-control" value="${escapeHtml(item.Titre_Fiche || "")}" required></div>
       <div class="form-row-2">
-        <div class="form-group"><label>Thème</label><input name="Theme" list="prev-themes-datalist" class="form-control" value="${escapeHtml(item.Theme || "Mes émotions")}"></div>
-        <div class="form-group"><label>Niveau</label><input name="Niveau" class="form-control" value="${escapeHtml(item.Niveau || "Tous niveaux")}"></div>
+        <div class="form-group">
+          <label>Thème *</label>
+          <select name="Theme" class="form-control" onchange="const ni=document.getElementById('admin-prev-new-theme'); if(ni){const isNew=this.value==='__NEW__'; ni.classList.toggle('hidden',!isNew); ni.required=isNew;}">
+            ${themeOpts}
+            <option value="__NEW__" ${(!existingThemes.length || (curTheme && !existingThemes.includes(curTheme))) ? "selected" : ""}>➕ Créer un nouveau thème…</option>
+          </select>
+          <input type="text" id="admin-prev-new-theme" name="Theme_Nouveau" class="form-control ${(existingThemes.length && (!curTheme || existingThemes.includes(curTheme))) ? "hidden" : ""}" style="margin-top:6px;" value="${(!existingThemes.includes(curTheme)) ? escapeHtml(curTheme) : ""}" placeholder="Nom du nouveau thème">
+        </div>
+        <div class="form-group"><label>Niveau</label><select name="Niveau" class="form-control">
+          <option value="Tous niveaux" ${(!item.Niveau || item.Niveau === "Tous niveaux") ? "selected" : ""}>Tous niveaux</option>
+          <option value="Maternelle" ${item.Niveau === "Maternelle" ? "selected" : ""}>Maternelle</option>
+          <option value="Elementaire" ${item.Niveau === "Elementaire" ? "selected" : ""}>Élémentaire</option>
+        </select></div>
       </div>
       <div class="form-group"><label>Contenu *</label><textarea name="Contenu_Adulte_Enfant" class="form-control" rows="4" required>${escapeHtml(item.Contenu_Adulte_Enfant || "")}</textarea></div>
       <div class="form-group"><label>Ressource / Lien</label><input name="Ressource_Livre_Lien" class="form-control" value="${escapeHtml(item.Ressource_Livre_Lien || "")}"></div>
@@ -2346,6 +3196,20 @@ async function adminSaveItem(e, table, id) {
   }
 
   const item = Object.fromEntries(new FormData(e.target).entries());
+  if (table === "Prevention") {
+    if (item.Theme === "__NEW__") {
+      item.Theme = String(item.Theme_Nouveau || "").trim();
+    }
+    delete item.Theme_Nouveau;
+    if (!item.Theme) {
+      alert("⚠️ Merci de saisir un nom de thème.");
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "💾 Enregistrer";
+      }
+      return;
+    }
+  }
   if (table === "Agenda" && (!item.Date_Fin || item.Date_Fin < item.Date)) {
     item.Date_Fin = item.Date;
   }

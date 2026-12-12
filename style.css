@@ -1740,3 +1740,350 @@ body[data-fx="couleurs"] .theme-hero-decor {
   background: #EEF2F5;
   color: #5C707A;
 }
+
+
+/* ==================== VISIONNEUSE PLEIN ÉCRAN (MENU & PRÉVENTION) ==================== */
+.lightbox-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(12, 24, 32, 0.9);
+  display: none;
+  flex-direction: column;
+  z-index: 150;
+  padding: 12px;
+  backdrop-filter: blur(4px);
+}
+.lightbox-backdrop.open {
+  display: flex;
+  animation: fadeIn 0.16s ease;
+}
+.lightbox-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  max-width: 1100px;
+  width: 100%;
+  margin: 0 auto 10px;
+  color: #fff;
+  flex-shrink: 0;
+}
+.lightbox-caption {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: #FFFFFF;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lightbox-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.lightbox-btn {
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  color: #fff;
+  padding: 7px 12px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.lightbox-close-btn {
+  background: var(--accent-pink);
+  border-color: transparent;
+}
+.lightbox-stage {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 6px;
+}
+.lightbox-img {
+  max-width: 96vw;
+  max-height: 84vh;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 14px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+  background: #fff;
+  cursor: zoom-in;
+  transition: transform 0.2s ease;
+}
+.lightbox-img.zoomed {
+  max-width: none;
+  max-height: none;
+  width: min(160vw, 1300px);
+  height: auto;
+  cursor: zoom-out;
+  margin: auto;
+}
+
+/* ==================== PRÉVENTION : PAGE ARTICLE DÉDIÉE & CARTES ENRICHIES ==================== */
+.prev-search-wrap {
+  margin-bottom: 10px;
+}
+.prev-card-inner {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.prev-card-thumb {
+  width: 82px;
+  height: 82px;
+  border-radius: 12px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  background: var(--primary-light);
+}
+.prev-meta-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.prev-meta-pill {
+  background: #F2F8FA;
+  color: var(--primary-dark);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+}
+
+.prev-detail-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.btn-back-prev {
+  background: #FFFFFF;
+  color: var(--primary-dark);
+  border: 1.5px solid var(--border);
+  padding: 8px 13px;
+  border-radius: 11px;
+  font-weight: 800;
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+.prev-article-hero {
+  background: linear-gradient(135deg, #FFFFFF 0%, var(--primary-light) 100%);
+  border: 1.5px solid var(--border);
+  border-radius: 20px;
+  padding: 18px;
+  margin-bottom: 14px;
+  box-shadow: var(--shadow);
+}
+.prev-article-title {
+  font-size: 1.32rem;
+  font-weight: 900;
+  color: var(--primary-dark);
+  line-height: 1.28;
+  margin: 8px 0 6px;
+}
+.prev-article-body {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px;
+  margin-bottom: 14px;
+  box-shadow: var(--shadow);
+  font-size: 0.96rem;
+  line-height: 1.7;
+  color: var(--text);
+}
+.prev-article-body p {
+  margin-bottom: 10px;
+}
+.prev-article-body p:last-child {
+  margin-bottom: 0;
+}
+.prev-article-body ul {
+  margin: 6px 0 12px 20px;
+}
+.prev-article-body li {
+  margin-bottom: 5px;
+}
+.prev-callout-box {
+  background: #FFFDF2;
+  border-left: 4px solid var(--accent-yellow);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin: 12px 0;
+  font-size: 0.92rem;
+}
+.prev-callout-box strong {
+  color: #8F6400;
+}
+.prev-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+.prev-gallery-item {
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: #FAFDFE;
+  cursor: zoom-in;
+  position: relative;
+}
+.prev-gallery-item img {
+  width: 100%;
+  height: 185px;
+  object-fit: cover;
+  display: block;
+}
+.prev-gallery-hint {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--primary-dark);
+  padding: 6px 8px;
+  text-align: center;
+  background: #F4FAFC;
+}
+.paste-thumb-remove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: none;
+  background: var(--accent-pink);
+  color: #fff;
+  font-weight: 800;
+  font-size: 0.78rem;
+  cursor: pointer;
+  line-height: 1;
+}
+.prev-related-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+@media (min-width: 600px) {
+  .prev-related-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+/* ==================== AGENDA : LECTURE AMÉLIORÉE ==================== */
+.agenda-vacation-banner {
+  background: #FFFBEB;
+  border: 1px solid #F7E19C;
+  color: #8F6400;
+  border-radius: 12px;
+  padding: 9px 13px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  margin-bottom: 10px;
+}
+.agenda-vacation-banner:empty {
+  display: none;
+}
+.agenda-view-switch {
+  display: inline-flex;
+  background: #FFFFFF;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 3px;
+  gap: 3px;
+}
+.agenda-view-btn {
+  background: transparent;
+  border: none;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.agenda-view-btn.active {
+  background: var(--primary);
+  color: #FFFFFF;
+}
+.cal-today-btn {
+  background: #FFFFFF;
+  color: var(--primary-dark);
+  border: 1px solid #B6E0E7;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.agenda-month-heading {
+  font-size: 0.88rem;
+  font-weight: 800;
+  text-transform: capitalize;
+  color: var(--primary-dark);
+  margin: 14px 0 8px;
+  padding-bottom: 4px;
+  border-bottom: 1.5px solid var(--border);
+}
+.badge-countdown {
+  background: #FFF3E6;
+  color: #A65205;
+}
+.badge-countdown.today {
+  background: var(--accent-pink-bg);
+  color: #B82E46;
+}
+.btn-ics {
+  background: var(--accent-green-bg);
+  color: #3E6E0B;
+  border: 1px solid #C8E5A3;
+  padding: 8px 13px;
+  border-radius: 10px;
+  font-weight: 800;
+  font-size: 0.82rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.agenda-past-toggle {
+  width: 100%;
+  background: #F4F8FA;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  margin-top: 12px;
+  text-align: center;
+}
+
+/* ==================== PASTILLE SYNCHRO OPTIMISTE ==================== */
+.sync-status-pill {
+  position: fixed;
+  bottom: 84px;
+  right: 14px;
+  background: #1E2D35;
+  color: #FFFFFF;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 8px 13px;
+  border-radius: 999px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.22);
+  z-index: 130;
+  animation: fadeIn 0.18s ease;
+}
+.sync-status-pill.ok {
+  background: #3E6E0B;
+}

@@ -389,113 +389,142 @@
 
     <!-- ================= 5. AGENDA ================= -->
     <section id="sec-agenda" class="page-section">
-      <h2 class="page-title">📅 Agenda scolaire & AIPE</h2>
-
-      <div class="cal-legend">
-        <span><i class="leg-dot" style="background:#008FA3;"></i> Maternelle</span>
-        <span><i class="leg-dot" style="background:#F28C28;"></i> Élémentaire</span>
-        <span><i class="leg-dot" style="background:#7CB832;"></i> Commun</span>
-        <span><i class="leg-dot" style="background:#F5C242;"></i> Vacances Zone C</span>
-        <span><i class="leg-dot" style="background:#E85A71;"></i> Férié</span>
+      <div class="section-heading-row">
+        <h2 class="page-title" style="margin-bottom:0;">📅 Agenda scolaire & AIPE</h2>
+        <div class="agenda-view-switch" role="tablist" aria-label="Mode d'affichage de l'agenda">
+          <button type="button" id="btn-agenda-view-cal" class="agenda-view-btn active" onclick="setAgendaViewMode('calendar')">📅 Calendrier</button>
+          <button type="button" id="btn-agenda-view-list" class="agenda-view-btn" onclick="setAgendaViewMode('list')">📋 Liste</button>
+        </div>
       </div>
 
-      <div class="cal-grid-wrap">
-        <div class="cal-toolbar">
-          <button type="button" class="cal-nav-btn" onclick="changeCalendarMonth(-1)">◀ Mois préc.</button>
-          <strong id="cal-month-label" class="cal-month-title">Décembre 2026</strong>
-          <button type="button" class="cal-nav-btn" onclick="changeCalendarMonth(1)">Mois suiv. ▶</button>
-        </div>
-        <div class="cal-weekdays">
-          <span>Lun</span><span>Mar</span><span>Mer</span><span>Jeu</span><span>Ven</span><span>Sam</span><span>Dim</span>
-        </div>
-        <div id="cal-days-grid" class="cal-days"></div>
-      </div>
+      <!-- Prochaines vacances scolaires Zone C -->
+      <div id="agenda-next-vacation" class="agenda-vacation-banner"></div>
 
-      <div id="cal-selected-detail" class="card"></div>
-      <div id="agenda-rpe-add-panel"></div>
-
-      <h3 class="section-title" style="margin-top:18px;">📋 Liste des événements</h3>
-      <div class="filter-bar">
-        <button type="button" class="chip active" onclick="setAgendaFilter('Tous', this)">Tous</button>
+      <!-- Filtre École synchronisé avec le calendrier ET la liste -->
+      <div class="filter-bar" id="agenda-ecole-filter-bar" style="margin-bottom:10px;">
+        <button type="button" class="chip active" onclick="setAgendaFilter('Tous', this)">Toutes écoles</button>
         <button type="button" class="chip" onclick="setAgendaFilter('Maternelle', this)">Maternelle</button>
         <button type="button" class="chip" onclick="setAgendaFilter('Elementaire', this)">Élémentaire</button>
         <button type="button" class="chip" onclick="setAgendaFilter('Les deux', this)">Les deux</button>
       </div>
+
+      <div id="agenda-calendar-wrapper">
+        <div class="cal-legend">
+          <span><i class="leg-dot" style="background:#008FA3;"></i> Maternelle</span>
+          <span><i class="leg-dot" style="background:#F28C28;"></i> Élémentaire</span>
+          <span><i class="leg-dot" style="background:#7CB832;"></i> Commun</span>
+          <span><i class="leg-dot" style="background:#F5C242;"></i> Vacances Zone C</span>
+          <span><i class="leg-dot" style="background:#E85A71;"></i> Férié</span>
+        </div>
+
+        <div class="cal-grid-wrap">
+          <div class="cal-toolbar">
+            <button type="button" class="cal-nav-btn" onclick="changeCalendarMonth(-1)">◀ Préc.</button>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:center;">
+              <strong id="cal-month-label" class="cal-month-title">Décembre 2026</strong>
+              <button type="button" class="cal-today-btn" onclick="jumpCalendarToToday()">Aujourd'hui</button>
+            </div>
+            <button type="button" class="cal-nav-btn" onclick="changeCalendarMonth(1)">Suiv. ▶</button>
+          </div>
+          <div class="cal-weekdays">
+            <span>Lun</span><span>Mar</span><span>Mer</span><span>Jeu</span><span>Ven</span><span>Sam</span><span>Dim</span>
+          </div>
+          <div id="cal-days-grid" class="cal-days"></div>
+        </div>
+
+        <div id="cal-selected-detail" class="card"></div>
+      </div>
+
+      <div id="agenda-rpe-add-panel"></div>
+
+      <h3 class="section-title" style="margin-top:18px;">📋 Prochains événements</h3>
       <div id="agenda-list"></div>
     </section>
 
     <!-- ================= 6. PRÉVENTION ================= -->
     <section id="sec-prevention" class="page-section">
-      <div class="section-heading-row">
-        <h2 class="page-title" style="margin-bottom:0;">💛 Espace Prévention</h2>
-        <button type="button" id="btn-prev-quick-add" class="btn-edit hidden" onclick="togglePrevQuickAdd()">➕ Ajouter une fiche</button>
-      </div>
-      <p style="font-size:0.88rem; color:var(--text-muted); margin-bottom:12px;">
-        Fiches éducatives et ressources pour accompagner le dialogue parents-enfants. Cliquez sur une fiche pour ouvrir le détail et les supports.
-      </p>
+      <!-- Vue Liste Prévention -->
+      <div id="prevention-list-view">
+        <div class="section-heading-row">
+          <h2 class="page-title" style="margin-bottom:0;">💛 Espace Prévention</h2>
+          <button type="button" id="btn-prev-quick-add" class="btn-edit hidden" onclick="togglePrevQuickAdd()">➕ Ajouter une fiche</button>
+        </div>
+        <p style="font-size:0.88rem; color:var(--text-muted); margin-bottom:12px;">
+          Fiches éducatives illustrées et ressources pour accompagner le dialogue parents-enfants. Ouvrez un sujet pour lire la fiche complète.
+        </p>
 
-      <div id="prev-quick-add-box" class="card hidden" style="border:2px solid var(--primary);">
-        <h4 style="margin-bottom:10px; color:var(--primary-dark);">➕ Nouvelle fiche Prévention (Espace RPE)</h4>
-        <form id="prev-quick-form" onsubmit="submitPrevQuickForm(event)">
-          <div class="form-row-2">
-            <div class="form-group">
-              <label>Thème *</label>
-              <input type="text" name="Theme" id="prev-quick-theme" list="prev-themes-datalist" class="form-control" required placeholder="Choisissez ou saisissez un thème">
-              <datalist id="prev-themes-datalist">
-                <option value="Mon corps m'appartient"></option>
-                <option value="Mes émotions"></option>
-                <option value="Le respect des autres"></option>
-                <option value="Je peux demander de l'aide"></option>
-                <option value="Harcèlement"></option>
-                <option value="Écrans & Numérique"></option>
-                <option value="Sommeil & Santé"></option>
-                <option value="Émotions & Bien-être"></option>
-              </datalist>
+        <!-- Formulaire RPE d'ajout d'une fiche Prévention -->
+        <div id="prev-quick-add-box" class="card hidden" style="border:2px solid var(--primary);">
+          <h4 style="margin-bottom:10px; color:var(--primary-dark);">➕ Nouvelle fiche Prévention (Espace RPE)</h4>
+          <form id="prev-quick-form" onsubmit="submitPrevQuickForm(event)">
+            <div class="form-row-2">
+              <div class="form-group">
+                <label>Thème *</label>
+                <select id="prev-quick-theme-select" class="form-control" required onchange="handlePrevThemeSelectChange('quick')"></select>
+                <input type="text" id="prev-quick-theme-new" class="form-control hidden" style="margin-top:6px;" placeholder="Nom du nouveau thème (ex : Harcèlement)">
+              </div>
+              <div class="form-group">
+                <label>Niveau *</label>
+                <select name="Niveau" class="form-control" required>
+                  <option value="Tous niveaux">Tous niveaux</option>
+                  <option value="Maternelle">Maternelle</option>
+                  <option value="Elementaire">Élémentaire</option>
+                </select>
+              </div>
             </div>
             <div class="form-group">
-              <label>Niveau *</label>
-              <select name="Niveau" class="form-control" required>
-                <option value="Maternelle">Maternelle</option>
-                <option value="Elementaire">Élémentaire</option>
-                <option value="Tous niveaux">Tous niveaux</option>
-              </select>
+              <label>Titre de la fiche *</label>
+              <input type="text" name="Titre_Fiche" class="form-control" required placeholder="Ex : Comprendre et apaiser les grandes émotions">
             </div>
-          </div>
-          <div class="form-group">
-            <label>Titre de la fiche *</label>
-            <input type="text" name="Titre_Fiche" class="form-control" required placeholder="Ex : Comprendre et prévenir le harcèlement à l'école">
-          </div>
-          <div class="form-group">
-            <label>Contenu détaillé (Parents & Enfants) *</label>
-            <textarea name="Contenu_Adulte_Enfant" class="form-control" rows="4" required placeholder="Conseils pratiques, repères par âge, mots pour en parler avec son enfant..."></textarea>
-          </div>
-          <div class="form-group">
-            <label>Coller une image / affiche (Ctrl+V ou Cmd+V → enregistrée sur Google Drive)</label>
-            <div id="prev-paste-zone" class="paste-drop-zone" tabindex="0">
-              📋 Cliquez ici puis faites <strong>Ctrl+V</strong> (ou collez une capture d'écran) pour ajouter une image
+            <div class="form-group">
+              <label>Contenu détaillé (Parents & Enfants) *</label>
+              <textarea name="Contenu_Adulte_Enfant" class="form-control" rows="5" required placeholder="Astuce : utilisez des tirets (- ...) pour les listes, ou une ligne 'Côté enfant :' pour mettre en valeur les mots à dire à votre enfant."></textarea>
             </div>
-            <input type="hidden" name="Images_Drive" id="prev-images-drive-input" value="">
-            <div id="prev-paste-preview" class="paste-preview-grid"></div>
-          </div>
-          <div class="form-group">
-            <label>Livre ou lien ressource (optionnel)</label>
-            <input type="text" name="Ressource_Livre_Lien" class="form-control" placeholder="Ex : Livre jeunesse ou lien officiel">
-          </div>
-          <div class="form-group">
-            <label>Pièces jointes (liens PDF / Drive séparés par des virgules, optionnel)</label>
-            <input type="text" name="Pieces_Jointes" class="form-control" placeholder="https://...">
-          </div>
-          <div style="display:flex; gap:8px;">
-            <button type="submit" id="prev-quick-submit-btn" class="btn-primary">💾 Publier la fiche</button>
-            <button type="button" class="chip" onclick="togglePrevQuickAdd(false)">Annuler</button>
-          </div>
-        </form>
+            <div class="form-group">
+              <label>Images / affiches (Ctrl+V ou sélection depuis votre appareil → Google Drive)</label>
+              <div id="prev-paste-zone" class="paste-drop-zone" tabindex="0">
+                📋 Cliquez ici puis faites <strong>Ctrl+V</strong> pour coller une image<br>
+                <span style="font-size:0.78rem; color:var(--text-muted);">ou importez depuis votre appareil :</span><br>
+                <input type="file" id="prev-file-input" accept="image/*" multiple style="margin-top:6px; font-size:0.8rem;" onchange="handlePrevFileSelect(event, 'quick')">
+              </div>
+              <input type="hidden" name="Images_Drive" id="prev-images-drive-input" value="">
+              <div id="prev-paste-preview" class="paste-preview-grid"></div>
+            </div>
+            <div class="form-group">
+              <label>Livre ou lien ressource (optionnel)</label>
+              <input type="text" name="Ressource_Livre_Lien" class="form-control" placeholder="Ex : Livre jeunesse ou https://...">
+            </div>
+            <div class="form-group">
+              <label>Liens complémentaires / PDF (séparés par des virgules, optionnel)</label>
+              <input type="text" name="Pieces_Jointes" class="form-control" placeholder="https://...">
+            </div>
+            <div style="display:flex; gap:8px;">
+              <button type="submit" id="prev-quick-submit-btn" class="btn-primary">💾 Publier la fiche</button>
+              <button type="button" class="chip" onclick="togglePrevQuickAdd(false)">Annuler</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Recherche rapide + filtre Niveau -->
+        <div class="prev-search-wrap">
+          <input type="search" id="prev-search-input" class="form-control" placeholder="🔍 Rechercher un sujet, un mot-clé..." oninput="setPreventionSearch(this.value)">
+        </div>
+        <div class="filter-bar" id="prevention-niveau-bar" style="margin-bottom:6px;">
+          <button type="button" class="chip active" onclick="setPreventionNiveau('Tous', this)">🎯 Tous niveaux</button>
+          <button type="button" class="chip" onclick="setPreventionNiveau('Maternelle', this)">🧸 Maternelle</button>
+          <button type="button" class="chip" onclick="setPreventionNiveau('Elementaire', this)">🎒 Élémentaire</button>
+        </div>
+
+        <!-- Filtres par thème (uniquement thèmes existants) -->
+        <div class="filter-bar" id="prevention-filter-bar">
+          <button type="button" class="chip active" onclick="setPreventionTheme('Tous', this)">Tous thèmes</button>
+        </div>
+
+        <div id="prevention-list"></div>
       </div>
 
-      <div class="filter-bar" id="prevention-filter-bar">
-        <button type="button" class="chip active" onclick="setPreventionTheme('Tous', this)">Tous thèmes</button>
-      </div>
-      <div id="prevention-list"></div>
+      <!-- Vue Page Article dédiée à une fiche Prévention -->
+      <div id="prevention-detail-view" class="hidden"></div>
     </section>
 
     <!-- ================= 7. ÉCHANGES / FAQ & ÉCOLES ================= -->
@@ -618,6 +647,23 @@
       <div id="event-modal-body"></div>
     </div>
   </div>
+
+  <!-- Visionneuse plein écran intégrée (Menu cantine & Images Prévention) -->
+  <div id="image-lightbox-backdrop" class="lightbox-backdrop" onclick="handleLightboxBackdropClick(event)" role="dialog" aria-modal="true" aria-label="Aperçu agrandi de l'image">
+    <div class="lightbox-toolbar">
+      <span id="lightbox-caption" class="lightbox-caption"></span>
+      <div class="lightbox-actions">
+        <button type="button" id="lightbox-zoom-btn" class="lightbox-btn" onclick="toggleLightboxZoom()">🔍 Zoomer</button>
+        <button type="button" class="lightbox-btn lightbox-close-btn" onclick="closeImageLightbox()" aria-label="Fermer">✕ Fermer</button>
+      </div>
+    </div>
+    <div id="lightbox-stage" class="lightbox-stage" onclick="if(event.target===this) closeImageLightbox()">
+      <img id="lightbox-img" src="" alt="Image agrandie" class="lightbox-img" onclick="toggleLightboxZoom()">
+    </div>
+  </div>
+
+  <!-- Pastille discrète de synchronisation en arrière-plan -->
+  <div id="sync-status-pill" class="sync-status-pill hidden" role="status" aria-live="polite"></div>
 
   <!-- Barre de navigation inférieure (7 onglets) -->
   <nav class="bottom-nav">
