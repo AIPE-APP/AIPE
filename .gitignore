@@ -1,0 +1,10 @@
+# Dossier back-end et base de données (conservés strictement en local)
+backend/
+*.xlsx
+*.xls
+
+# Fichiers système macOS
+.DS_Store
+._*
+.Spotlight-V100
+.Trashes
