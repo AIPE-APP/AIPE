@@ -255,15 +255,72 @@
       </div>
     </section>
 
-    <!-- ================= 3. L'ÉQUIPE (ONGLET INDÉPENDANT) ================= -->
+    <!-- ================= 3. L'ÉQUIPE (LE BUREAU + LES AUTRES RPE) ================= -->
     <section id="sec-equipe" class="page-section">
-      <div class="section-heading-row">
-        <h2 class="page-title" style="margin-bottom:0;">👥 L'équipe AIPE</h2>
-        <button type="button" id="btn-equipe-quick-add" class="btn-edit hidden" onclick="openEquipeQuickForm(null)">➕ Ajouter un membre</button>
+      <!-- Hero illustré "Le bureau de l'AIPE" -->
+      <div class="bureau-hero-card">
+        <div class="bureau-hero-top">
+          <div class="bureau-hero-identity">
+            <img src="./icon-192.png" alt="Logo AIPE Ferrières-en-Brie" class="bureau-hero-logo" width="64" height="64">
+            <div>
+              <h2 class="bureau-hero-title">
+                <span class="brush-title">Le bureau de l'AIPE</span>
+              </h2>
+              <p class="bureau-hero-subtitle">
+                Une équipe engagée au service des familles <span class="bureau-heart" aria-hidden="true">💗</span>
+              </p>
+            </div>
+          </div>
+          <div class="values-cloud">
+            Écoute · Partage<br>Engagement<br>pour nos enfants ! 💗
+          </div>
+        </div>
+
+        <div class="bureau-intro-box">
+          <p>
+            Le bureau de l'AIPE est composé de parents bénévoles qui s'impliquent tout au long de l'année pour faire vivre l'association, représenter les familles et soutenir les projets des écoles et du collège.
+          </p>
+          <p class="bureau-intro-highlight">
+            ✨ Chacun a un rôle bien défini, et tous travaillent ensemble ! ✨
+          </p>
+        </div>
       </div>
-      <p style="font-size:0.88rem; color:var(--text-muted); margin-bottom:14px;">
-        Découvrez les parents bénévoles et représentants élus qui s'engagent au quotidien pour les familles du groupe scolaire de la Taffarette.
-      </p>
+
+      <!-- Filtres du bureau -->
+      <div id="bureau-filter-bar" class="chips-bar" style="margin-bottom:14px;">
+        <button type="button" class="chip active" onclick="setBureauFilter('all', this)">✨ Tout le bureau (6)</button>
+        <button type="button" class="chip" onclick="setBureauFilter('taffarette', this)">🏫 Groupe scolaire de la Taffarette</button>
+        <button type="button" class="chip" onclick="setBureauFilter('college', this)">🎓 Collège</button>
+      </div>
+
+      <!-- Grille des 6 membres du Bureau (portraits illustrés aquarelle) -->
+      <div id="bureau-grid" class="bureau-grid"></div>
+
+      <!-- Bandeau devise du bas -->
+      <div class="bureau-motto-banner">
+        <div class="bureau-motto-text">
+          <p class="bureau-motto-main">
+            Des rôles différents, un même objectif :<br>le bien-être et la réussite de nos enfants ! <span class="bureau-heart" aria-hidden="true">💗</span>
+          </p>
+          <p class="bureau-motto-sub">
+            AIPE | Association Indépendante des Parents d'Élèves depuis 1989
+          </p>
+        </div>
+        <div class="ensemble-cloud">
+          Ensemble<br>plus loin ! 💗
+        </div>
+      </div>
+
+      <!-- Section des autres représentants de parents d'élèves (RPE) -->
+      <div class="rpe-section-divider">
+        <div class="section-heading-row" style="margin-bottom:6px;">
+          <h3 class="rpe-section-title">🤝 Les autres représentants de parents d'élèves (RPE)</h3>
+          <button type="button" id="btn-equipe-quick-add" class="btn-edit hidden" onclick="openEquipeQuickForm(null)">➕ Ajouter un membre</button>
+        </div>
+        <p style="font-size:0.86rem; color:var(--text-muted); margin-bottom:14px;">
+          Retrouvez également ici les parents élus et bénévoles qui vous représentent au quotidien dans chaque école du groupe scolaire de la Taffarette.
+        </p>
+      </div>
 
       <!-- Formulaire rapide RPE pour ajouter / modifier un membre avec photo d'identité -->
       <div id="equipe-quick-box" class="card hidden" style="border:2px solid var(--primary); margin-bottom:16px;">

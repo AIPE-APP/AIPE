@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aipe-ferrieres-v13';
+const CACHE_NAME = 'aipe-ferrieres-v14';
 const ASSETS = [
   './',
   './index.html',
@@ -7,7 +7,13 @@ const ASSETS = [
   './manifest.json',
   './logo-aipe.png',
   './icon-192.png',
-  './icon-512.png'
+  './icon-512.png',
+  './assets/equipe/murielle.jpg',
+  './assets/equipe/virginie.jpg',
+  './assets/equipe/morgane.jpg',
+  './assets/equipe/nora.jpg',
+  './assets/equipe/fanny.jpg',
+  './assets/equipe/claire.jpg'
 ];
 
 self.addEventListener('install', event => {

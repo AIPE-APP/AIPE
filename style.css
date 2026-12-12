@@ -2087,3 +2087,360 @@ body[data-fx="couleurs"] .theme-hero-decor {
 .sync-status-pill.ok {
   background: #3E6E0B;
 }
+
+/* ==================== LE BUREAU DE L'AIPE (V14 — DESIGN AQUARELLE) ==================== */
+.bureau-hero-card {
+  background: linear-gradient(145deg, #FFFFFF 0%, #F2FAFC 100%);
+  border: 1.5px solid #CBE7EE;
+  border-radius: 24px;
+  padding: 18px;
+  margin-bottom: 16px;
+  box-shadow: 0 6px 20px rgba(0, 107, 122, 0.07);
+}
+.bureau-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+.bureau-hero-identity {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: 1;
+  min-width: 0;
+}
+.bureau-hero-logo {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  border: 3px solid #E6F6F8;
+  box-shadow: 0 4px 12px rgba(0, 143, 163, 0.16);
+  flex-shrink: 0;
+  object-fit: cover;
+}
+.bureau-hero-title {
+  font-size: 1.48rem;
+  font-weight: 900;
+  color: #005E78;
+  line-height: 1.15;
+  margin-bottom: 4px;
+}
+.brush-title {
+  display: inline-block;
+  background: linear-gradient(180deg, transparent 52%, #D7F1F6 52%, #D7F1F6 92%, transparent 92%);
+  padding: 0 8px;
+  border-radius: 6px;
+}
+.bureau-hero-subtitle {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #007E91;
+}
+.bureau-heart {
+  color: var(--accent-pink);
+}
+.values-cloud {
+  background: radial-gradient(ellipse at center, #FDECEF 0%, #FCE2E8 100%);
+  border-radius: 54% 46% 52% 48% / 48% 54% 46% 52%;
+  padding: 13px 19px;
+  color: #B42E4C;
+  font-weight: 800;
+  font-size: 0.78rem;
+  text-align: center;
+  line-height: 1.35;
+  box-shadow: 0 4px 14px rgba(232, 90, 113, 0.12);
+  border: 1.5px dashed rgba(232, 90, 113, 0.3);
+  flex-shrink: 0;
+}
+.bureau-intro-box {
+  background: #EAF7FB;
+  border: 1px solid #CBE8F0;
+  border-radius: 16px;
+  padding: 13px 15px;
+  text-align: center;
+}
+.bureau-intro-box p {
+  font-size: 0.86rem;
+  color: var(--text);
+  line-height: 1.5;
+  margin-bottom: 6px;
+}
+.bureau-intro-box .bureau-intro-highlight {
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: #005E78;
+  margin-bottom: 0;
+}
+
+/* Grille des 6 membres du Bureau : 3 colonnes sur ordinateur, 2 colonnes sur téléphone */
+.bureau-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.bureau-card {
+  border-radius: 22px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  border: 2px solid var(--c-border);
+  background: var(--c-soft);
+  box-shadow: 0 6px 20px rgba(30, 45, 53, 0.06);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  position: relative;
+  overflow: hidden;
+}
+.bureau-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 26px rgba(30, 45, 53, 0.11);
+}
+
+/* Cadre papier aquarelle crème — ratio natif 4:5 sans aucun rognage */
+.portrait-paper-frame {
+  background: #FCF7EF;
+  border-radius: 18px;
+  padding: 6px;
+  border: 1.5px solid rgba(255, 255, 255, 0.92);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.03), 0 4px 12px rgba(0, 0, 0, 0.06);
+  cursor: zoom-in;
+  overflow: hidden;
+  margin-bottom: 8px;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+.portrait-paper-frame img {
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  object-fit: contain;
+  background: #FCF7EF;
+  border-radius: 13px;
+  display: block;
+  transition: transform 0.25s ease;
+}
+.bureau-card:hover .portrait-paper-frame img {
+  transform: scale(1.03);
+}
+
+/* Pastille de rôle placée sous le cadre (ne masque jamais le prénom dessiné) */
+.role-ribbon-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  margin: 2px auto 7px;
+  position: relative;
+  z-index: 2;
+  max-width: 98%;
+}
+.role-icon-circle {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--c-main);
+  color: #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  border: 2.5px solid #FFFFFF;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.14);
+  flex-shrink: 0;
+  margin-right: -10px;
+  z-index: 3;
+}
+.role-pill {
+  background: var(--c-main);
+  color: #FFFFFF;
+  font-weight: 800;
+  font-size: 0.82rem;
+  padding: 5px 14px 5px 17px;
+  border-radius: 999px;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.12);
+  white-space: nowrap;
+}
+.pole-tag {
+  text-align: center;
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--c-dark);
+  margin-bottom: 9px;
+  line-height: 1.3;
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.missions-paper {
+  background: rgba(255, 255, 255, 0.92);
+  border-radius: 15px;
+  padding: 10px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  flex: 1;
+}
+.mission-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 0.79rem;
+  line-height: 1.4;
+  color: var(--text);
+  margin-bottom: 6px;
+}
+.mission-item:last-child {
+  margin-bottom: 0;
+}
+.mission-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--c-main);
+  flex-shrink: 0;
+  margin-top: 5px;
+}
+
+/* Thèmes pastel accordés à chaque portrait aquarelle */
+.c-rose   { --c-main: #E85A71; --c-dark: #B02B46; --c-soft: #FFF3F5; --c-border: #F7C7D0; }
+.c-cyan   { --c-main: #008FA3; --c-dark: #006170; --c-soft: #EDF8FB; --c-border: #B5E0E8; }
+.c-green  { --c-main: #72AD29; --c-dark: #426E0C; --c-soft: #F3FAE8; --c-border: #C7E39F; }
+.c-orange { --c-main: #EE8B22; --c-dark: #A15004; --c-soft: #FFF6EB; --c-border: #F9D2A2; }
+.c-berry  { --c-main: #DF4873; --c-dark: #A5254A; --c-soft: #FFF2F6; --c-border: #F5BFD0; }
+.c-violet { --c-main: #7E5CC2; --c-dark: #50348F; --c-soft: #F5F1FC; --c-border: #D3C3F0; }
+
+/* Bandeau devise en bas du Bureau */
+.bureau-motto-banner {
+  margin-top: 16px;
+  background: linear-gradient(135deg, #E8F6FA 0%, #FFF7F8 100%);
+  border: 1.5px solid #CBE7EE;
+  border-radius: 20px;
+  padding: 15px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.bureau-motto-text {
+  flex: 1;
+  min-width: 210px;
+}
+.bureau-motto-main {
+  font-size: 0.93rem;
+  font-weight: 900;
+  color: #005E78;
+  line-height: 1.35;
+}
+.bureau-motto-sub {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+.ensemble-cloud {
+  background: #EFF8E4;
+  border: 1.5px dashed #A3CF69;
+  color: #3E6E0B;
+  border-radius: 52% 48% 46% 54% / 50% 48% 52% 50%;
+  padding: 10px 18px;
+  font-weight: 900;
+  font-size: 0.84rem;
+  text-align: center;
+  transform: rotate(-3deg);
+  flex-shrink: 0;
+}
+
+.rpe-section-divider {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 2px dashed var(--border);
+}
+.rpe-section-title {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--primary-dark);
+  margin: 0;
+}
+
+/* Responsive Téléphone : 2 colonnes compactes et lisibles + bulle devise centrée */
+@media (max-width: 720px) {
+  .bureau-hero-card {
+    padding: 14px;
+    border-radius: 20px;
+  }
+  .bureau-hero-top {
+    flex-direction: column;
+    text-align: center;
+    gap: 10px;
+  }
+  .bureau-hero-identity {
+    flex-direction: column;
+    gap: 8px;
+  }
+  .bureau-hero-title {
+    font-size: 1.32rem;
+  }
+  .bureau-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+  .bureau-card {
+    padding: 8px;
+    border-radius: 17px;
+    border-width: 1.5px;
+  }
+  .portrait-paper-frame {
+    padding: 4px;
+    border-radius: 13px;
+    margin-bottom: 6px;
+  }
+  .portrait-paper-frame img {
+    border-radius: 10px;
+  }
+  .role-ribbon-wrap {
+    margin: 2px auto 5px;
+  }
+  .role-icon-circle {
+    width: 26px;
+    height: 26px;
+    font-size: 12px;
+    border-width: 2px;
+    margin-right: -8px;
+  }
+  .role-pill {
+    font-size: 0.68rem;
+    padding: 4px 9px 4px 12px;
+  }
+  .pole-tag {
+    font-size: 0.68rem;
+    min-height: 24px;
+    margin-bottom: 6px;
+    line-height: 1.25;
+  }
+  .missions-paper {
+    padding: 7px 8px;
+    border-radius: 11px;
+  }
+  .mission-item {
+    font-size: 0.7rem;
+    line-height: 1.32;
+    gap: 5px;
+    margin-bottom: 5px;
+  }
+  .mission-dot {
+    width: 6px;
+    height: 6px;
+    margin-top: 4px;
+  }
+  .bureau-motto-banner {
+    flex-direction: column;
+    justify-content: center;
+    text-align: center;
+    padding: 14px;
+  }
+  .ensemble-cloud {
+    margin: 4px auto 0;
+  }
+}

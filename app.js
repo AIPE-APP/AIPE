@@ -144,6 +144,7 @@ function safeUrl(rawUrl, allowDataImage = false) {
   if (!s) return "";
   if (/^https?:\/\//i.test(s) || /^mailto:/i.test(s) || /^tel:/i.test(s)) return s;
   if (allowDataImage && /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(s)) return s;
+  if (allowDataImage && /^\.\/[a-zA-Z0-9/_\-.]+$/.test(s) && !s.includes("..")) return s;
   return "";
 }
 
@@ -754,7 +755,139 @@ async function deleteHomeActu(id) {
   }
 }
 
-// ================= 2. L'ÉQUIPE (ONGLET INDÉPENDANT + PHOTO D'IDENTITÉ) =================
+// ================= 2. L'ÉQUIPE (LE BUREAU DE L'AIPE + LES AUTRES RPE) =================
+const BUREAU_AIPE_MEMBERS = [
+  {
+    prenom: "Murielle",
+    role: "Présidente",
+    pole: "Association AIPE (Écoles & Collège)",
+    poles: ["general", "taffarette", "college"],
+    icon: "📣",
+    colorClass: "c-rose",
+    img: "./assets/equipe/murielle.jpg",
+    missions: [
+      "Représente l'association",
+      "Anime et coordonne l'équipe",
+      "Participe à la prise de décision",
+      "Porte les projets de l'AIPE auprès des partenaires"
+    ]
+  },
+  {
+    prenom: "Virginie",
+    role: "Vice-présidente",
+    pole: "Collège",
+    poles: ["college"],
+    icon: "👥",
+    colorClass: "c-cyan",
+    img: "./assets/equipe/virginie.jpg",
+    missions: [
+      "Représente les familles du collège",
+      "Participe à la prise de décision",
+      "Soutient les actions et projets de l'AIPE"
+    ]
+  },
+  {
+    prenom: "Morgane",
+    role: "Vice-présidente",
+    pole: "Groupe scolaire de Taffarette (Élémentaire & Maternelle)",
+    poles: ["taffarette"],
+    icon: "🏫",
+    colorClass: "c-green",
+    img: "./assets/equipe/morgane.jpg",
+    missions: [
+      "Représente les familles du groupe scolaire de Taffarette",
+      "Participe à la prise de décision",
+      "Soutient les actions et projets de l'AIPE"
+    ]
+  },
+  {
+    prenom: "Nora",
+    role: "Secrétaire",
+    pole: "Collège",
+    poles: ["college"],
+    icon: "📝",
+    colorClass: "c-orange",
+    img: "./assets/equipe/nora.jpg",
+    missions: [
+      "Assure la gestion administrative de l'association (courriers, comptes rendus, documents…)",
+      "Soutient la communication",
+      "Travaille en lien avec les vice-présidentes"
+    ]
+  },
+  {
+    prenom: "Fanny",
+    role: "Secrétaire",
+    pole: "Groupe scolaire de Taffarette (Élémentaire & Maternelle)",
+    poles: ["taffarette"],
+    icon: "📝",
+    colorClass: "c-berry",
+    img: "./assets/equipe/fanny.jpg",
+    missions: [
+      "Assure la gestion administrative de l'association (courriers, comptes rendus, documents…)",
+      "Soutient la communication",
+      "Travaille en lien avec les vice-présidentes"
+    ]
+  },
+  {
+    prenom: "Claire",
+    role: "Trésorière",
+    pole: "Gestion financière AIPE",
+    poles: ["general", "taffarette", "college"],
+    icon: "💰",
+    colorClass: "c-violet",
+    img: "./assets/equipe/claire.jpg",
+    missions: [
+      "Gère la trésorerie de l'association",
+      "Assure le suivi des dépenses et des recettes",
+      "Prépare le bilan financier",
+      "Travaille en lien avec le bureau pour la mise en place des projets"
+    ]
+  }
+];
+
+let currentBureauFilter = "all";
+
+function setBureauFilter(pole, btnEl) {
+  currentBureauFilter = pole || "all";
+  document.querySelectorAll("#bureau-filter-bar .chip").forEach(btn => {
+    btn.classList.remove("active");
+  });
+  if (btnEl) btnEl.classList.add("active");
+  renderBureau();
+}
+
+function renderBureau() {
+  const grid = document.getElementById("bureau-grid");
+  if (!grid) return;
+  const list = currentBureauFilter === "all"
+    ? BUREAU_AIPE_MEMBERS
+    : BUREAU_AIPE_MEMBERS.filter(m => m.poles.includes(currentBureauFilter));
+
+  grid.innerHTML = list.map(m => {
+    const caption = `${m.prenom} — ${m.role} (${m.pole})`;
+    return `
+      <article class="bureau-card ${escapeAttr(m.colorClass)}">
+        <div class="portrait-paper-frame" role="button" tabindex="0" data-url="${escapeAttr(m.img)}" data-caption="${escapeAttr(caption)}" onclick="openImageLightboxFromEl(this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openImageLightboxFromEl(this);}" title="Voir le portrait de ${escapeAttr(m.prenom)} en grand">
+          <img src="${escapeAttr(m.img)}" alt="Portrait illustré de ${escapeAttr(m.prenom)}, ${escapeAttr(m.role)}" loading="lazy">
+        </div>
+        <div class="role-ribbon-wrap">
+          <span class="role-icon-circle" aria-hidden="true">${m.icon}</span>
+          <span class="role-pill">${escapeHtml(m.role)}</span>
+        </div>
+        <div class="pole-tag">${escapeHtml(m.pole)}</div>
+        <div class="missions-paper">
+          ${m.missions.map(item => `
+            <div class="mission-item">
+              <span class="mission-dot" aria-hidden="true"></span>
+              <span>${escapeHtml(item)}</span>
+            </div>
+          `).join("")}
+        </div>
+      </article>
+    `;
+  }).join("");
+}
+
 function getInitials(name) {
   const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
   if (!parts.length) return "👤";
@@ -763,6 +896,7 @@ function getInitials(name) {
 }
 
 function renderEquipe() {
+  renderBureau();
   const rpeEl = document.getElementById("rpe-list");
   if (!rpeEl) return;
   if (isLoadingPublicData && !hasLoadedLiveData) {
