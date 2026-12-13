@@ -577,7 +577,7 @@ function renderAll() {
   updateHomeQuickBadges();
 }
 
-const SUPER_ADMIN_ONLY_TABS = ["Prevention", "Ecoles", "RPE", "themes"];
+const SUPER_ADMIN_ONLY_TABS = ["Actualites", "Prevention", "Ecoles", "RPE", "Documents", "Sondages", "themes"];
 
 function isSuperAdminSession() {
   return Boolean(adminSession && String(adminSession.role || "").trim().toLowerCase() === "superadmin");
@@ -612,31 +612,31 @@ function updateAdminVisibility() {
   const addPrevBtn = document.getElementById("btn-prev-quick-add");
   if (addPrevBtn) addPrevBtn.classList.toggle("hidden", !isSuper);
 
+  const addActuBtn = document.getElementById("btn-home-add-actu");
+  if (addActuBtn) addActuBtn.classList.toggle("hidden", !isSuper);
+
+  const addDocBtn = document.getElementById("btn-doc-quick-add");
+  if (addDocBtn) addDocBtn.classList.toggle("hidden", !isSuper);
+
+  const archiveToggle = document.getElementById("docs-archive-toggle-wrap");
+  if (archiveToggle) {
+    archiveToggle.classList.toggle("hidden", !isSuper);
+    archiveToggle.style.display = isSuper ? "inline-flex" : "none";
+  }
+
+  const addPollBtn = document.getElementById("btn-poll-quick-add");
+  if (addPollBtn) addPollBtn.classList.toggle("hidden", !isSuper);
+
   document.querySelectorAll('#admin-tabs-bar [data-superadmin-only="true"]').forEach(btn => {
     btn.classList.toggle("hidden", !isSuper);
   });
 
   // Ouvert à tous les RPE connectés (SuperAdmin + RPE_Admin) : gestion du quotidien
-  const addActuBtn = document.getElementById("btn-home-add-actu");
-  if (addActuBtn) addActuBtn.classList.toggle("hidden", !isAdm);
-
   const editMenuBtn = document.getElementById("btn-menu-quick-edit");
   if (editMenuBtn) editMenuBtn.classList.toggle("hidden", !isAdm);
 
   const addFaqBtn = document.getElementById("btn-faq-quick-add");
   if (addFaqBtn) addFaqBtn.classList.toggle("hidden", !isAdm);
-
-  const addDocBtn = document.getElementById("btn-doc-quick-add");
-  if (addDocBtn) addDocBtn.classList.toggle("hidden", !isAdm);
-
-  const archiveToggle = document.getElementById("docs-archive-toggle-wrap");
-  if (archiveToggle) {
-    archiveToggle.classList.toggle("hidden", !isAdm);
-    archiveToggle.style.display = isAdm ? "inline-flex" : "none";
-  }
-
-  const addPollBtn = document.getElementById("btn-poll-quick-add");
-  if (addPollBtn) addPollBtn.classList.toggle("hidden", !isAdm);
 }
 
 // ================= 1. RENDU ACCUEIL =================
@@ -688,7 +688,7 @@ function renderHome() {
         <p style="font-size:0.9rem; white-space:pre-line; margin-bottom:8px;">${escapeHtml(a.Contenu)}</p>
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
           <span style="font-size:0.76rem; color:var(--text-muted);">Publié le ${escapeHtml(formatIsoFr(a.Date_Publication || a.Date_Pub || ""))}</span>
-          ${adminSession ? `
+          ${isSuperAdminSession() ? `
             <div class="admin-actions" style="margin-top:0;">
               <button type="button" class="btn-edit" onclick="editHomeActu('${escapeAttr(a.ID)}')">✏️ Modifier</button>
               <button type="button" class="btn-del" onclick="deleteHomeActu('${escapeAttr(a.ID)}')">🗑️ Supprimer</button>
@@ -749,7 +749,7 @@ async function saveConseilFromHome() {
 }
 
 function openQuickAddActu() {
-  if (!adminSession) return;
+  if (!isSuperAdminSession()) return;
   document.getElementById("home-actu-form-title").textContent = "➕ Publier une actualité";
   document.getElementById("home-actu-id").value = "";
   document.getElementById("home-actu-titre").value = "";
@@ -758,7 +758,7 @@ function openQuickAddActu() {
 }
 
 function editHomeActu(id) {
-  if (!adminSession) return;
+  if (!isSuperAdminSession()) return;
   const a = (appData.actualites || []).find(item => String(item.ID) === String(id));
   if (!a) return;
   document.getElementById("home-actu-form-title").textContent = "✏️ Modifier l'actualité";
@@ -775,7 +775,7 @@ function closeHomeActuBox() {
 
 async function submitHomeActu(e) {
   e.preventDefault();
-  if (!adminSession) return;
+  if (!isSuperAdminSession()) return;
   const btn = document.getElementById("home-actu-submit-btn");
   if (btn.disabled) return;
   btn.disabled = true;
@@ -834,7 +834,7 @@ async function submitHomeActu(e) {
 }
 
 async function deleteHomeActu(id) {
-  if (!adminSession || !confirm("Supprimer cette actualité ?")) return;
+  if (!isSuperAdminSession() || !confirm("Supprimer cette actualité ?")) return;
   const prevSnapshot = JSON.parse(JSON.stringify(appData.actualites || []));
   appData.actualites = (appData.actualites || []).filter(a => String(a.ID) !== String(id));
   renderHome();
@@ -4927,7 +4927,7 @@ function renderFlashInfo() {
   const visible = flash.active && flash.text && !expired;
 
   if (!visible) {
-    if (adminSession) {
+    if (isSuperAdminSession()) {
       box.innerHTML = `
         <div style="display:flex; justify-content:flex-end; margin-bottom:10px;">
           <button type="button" class="btn-edit" onclick="toggleFlashInfoEditor(true)">⚡ Publier une Info flash</button>
@@ -4952,7 +4952,7 @@ function renderFlashInfo() {
         </div>
         <div class="flash-text">${escapeHtml(flash.text)}</div>
       </div>
-      ${adminSession ? `<button type="button" class="btn-edit" onclick="toggleFlashInfoEditor(true)" style="flex-shrink:0;">✏️ Éditer</button>` : ""}
+      ${isSuperAdminSession() ? `<button type="button" class="btn-edit" onclick="toggleFlashInfoEditor(true)" style="flex-shrink:0;">✏️ Éditer</button>` : ""}
     </div>
   `;
 }
@@ -4961,7 +4961,7 @@ function toggleFlashInfoEditor(forceShow) {
   const editor = document.getElementById("flash-info-editor");
   if (!editor) return;
   const show = forceShow !== undefined ? forceShow : editor.classList.contains("hidden");
-  if (show && !adminSession) return;
+  if (show && !isSuperAdminSession()) return;
   editor.classList.toggle("hidden", !show);
   if (show) {
     const flash = parseFlashInfo(appData.flashInfo);
@@ -4974,7 +4974,7 @@ function toggleFlashInfoEditor(forceShow) {
 
 async function submitFlashInfo(e) {
   e.preventDefault();
-  if (!adminSession) return;
+  if (!isSuperAdminSession()) return;
   const btn = document.getElementById("flash-submit-btn");
   if (btn && btn.disabled) return;
 
@@ -5026,7 +5026,7 @@ async function submitFlashInfo(e) {
 }
 
 async function clearFlashInfo() {
-  if (!adminSession) return;
+  if (!isSuperAdminSession()) return;
   const prevFlash = appData.flashInfo;
   const config = { active: false, type: "info", text: "", expire: "" };
   appData.flashInfo = JSON.stringify(config);
@@ -5269,7 +5269,7 @@ function renderDocuments() {
           <button type="button" class="btn-wa-share" onclick="shareDocOnWhatsApp('${escapeAttr(idStr)}')">📤 Partager WhatsApp</button>
         </div>
 
-        ${adminSession && !isLocalFallback ? `
+        ${isSuperAdminSession() && !isLocalFallback ? `
           <div class="admin-actions" style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
             <button type="button" class="btn-edit" onclick="openDocQuickForm('${escapeAttr(idStr)}')">✏️ Modifier</button>
             <button type="button" class="btn-del" onclick="deleteDocumentItem('${escapeAttr(idStr)}')">🗑️ Supprimer</button>
@@ -5281,7 +5281,7 @@ function renderDocuments() {
 }
 
 function openDocQuickForm(id) {
-  if (!adminSession) return;
+  if (!isSuperAdminSession()) return;
   const box = document.getElementById("doc-quick-box");
   if (!box) return;
   const pool = getEffectiveDocuments();
@@ -5311,7 +5311,7 @@ function closeDocQuickForm() {
 }
 
 function handleDocFileSelect(e) {
-  if (!adminSession) return;
+  if (!isSuperAdminSession()) return;
   const file = e.target.files && e.target.files[0];
   if (!file) return;
   if (file.size > 12 * 1024 * 1024) {
@@ -5359,7 +5359,7 @@ function handleDocFileSelect(e) {
 
 async function submitDocQuickForm(e) {
   e.preventDefault();
-  if (!adminSession) return;
+  if (!isSuperAdminSession()) return;
   const btn = document.getElementById("doc-submit-btn");
   if (btn && btn.disabled) return;
 
@@ -5410,7 +5410,7 @@ async function submitDocQuickForm(e) {
 }
 
 async function deleteDocumentItem(id) {
-  if (!adminSession || !confirm("Supprimer ce document ?")) return;
+  if (!isSuperAdminSession() || !confirm("Supprimer ce document ?")) return;
   showSyncPill("⏳ Suppression du document...");
   try {
     const res = await fetch(API_URL, {
@@ -5610,12 +5610,14 @@ function renderSondages() {
 
         ${adminSession ? `
           <div class="admin-actions" style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border); flex-wrap:wrap;">
-            <button type="button" class="btn-edit" onclick="openPollQuickForm('${escapeAttr(p.id)}')">✏️ Modifier</button>
-            <button type="button" class="btn-edit" onclick="toggleSondageStatusItem('${escapeAttr(p.id)}')" ${isLocalFallback ? "disabled title='Redéployez Apps Script V15 pour clôturer'" : ""}>
-              ${p.isOpen ? "⏹️ Clôturer" : "▶️ Rouvrir"}
-            </button>
+            ${isSuperAdminSession() ? `
+              <button type="button" class="btn-edit" onclick="openPollQuickForm('${escapeAttr(p.id)}')">✏️ Modifier</button>
+              <button type="button" class="btn-edit" onclick="toggleSondageStatusItem('${escapeAttr(p.id)}')" ${isLocalFallback ? "disabled title='Redéployez Apps Script V15 pour clôturer'" : ""}>
+                ${p.isOpen ? "⏹️ Clôturer" : "▶️ Rouvrir"}
+              </button>
+            ` : ""}
             <button type="button" class="btn-edit" onclick="openPollSummaryModal('${escapeAttr(p.id)}')">📋 Synthèse</button>
-            <button type="button" class="btn-del" onclick="deleteSondageItem('${escapeAttr(p.id)}')">🗑️ Supprimer</button>
+            ${isSuperAdminSession() ? `<button type="button" class="btn-del" onclick="deleteSondageItem('${escapeAttr(p.id)}')">🗑️ Supprimer</button>` : ""}
           </div>
         ` : ""}
       </article>
@@ -5676,7 +5678,7 @@ async function submitSondageVote(pollId) {
 }
 
 function openPollQuickForm(id) {
-  if (!adminSession) return;
+  if (!isSuperAdminSession()) return;
   const box = document.getElementById("poll-quick-box");
   if (!box) return;
   const raw = id ? getEffectiveSondages().find(s => String(s.ID) === String(id)) : null;
@@ -5701,7 +5703,7 @@ function closePollQuickForm() {
 
 async function submitPollQuickForm(e) {
   e.preventDefault();
-  if (!adminSession) return;
+  if (!isSuperAdminSession()) return;
   const btn = document.getElementById("poll-submit-btn");
   if (btn && btn.disabled) return;
 
@@ -5752,7 +5754,7 @@ async function submitPollQuickForm(e) {
 }
 
 async function toggleSondageStatusItem(id) {
-  if (!adminSession || String(id).startsWith("LOCAL-")) return;
+  if (!isSuperAdminSession() || String(id).startsWith("LOCAL-")) return;
   showSyncPill("⏳ Mise à jour du statut...");
   try {
     const res = await fetch(API_URL, {
@@ -5779,7 +5781,7 @@ async function toggleSondageStatusItem(id) {
 }
 
 async function deleteSondageItem(id) {
-  if (!adminSession || !confirm("Supprimer définitivement ce sondage et ses réponses ?")) return;
+  if (!isSuperAdminSession() || !confirm("Supprimer définitivement ce sondage et ses réponses ?")) return;
   if (String(id).startsWith("LOCAL-")) {
     hasServerSondages = true;
     appData.sondages = [];
@@ -5909,8 +5911,8 @@ function renderAdminAccountTab(box) {
   const isSuper = isSuperAdminSession();
   const roleLabel = isSuper ? "👑 SuperAdmin (accès complet)" : "🛡️ RPE_Admin (gestion du quotidien)";
   const scopeDesc = isSuper
-    ? "Tous les droits : Menu, Agenda, Info flash, Actualités, Docs & CR, Sondages, Questions/FAQ, Journal d'activité, Prévention, Équipe RPE, Écoles et Thèmes."
-    : "Gestion du quotidien : Menu de la semaine, Agenda, Info flash, Actualités, Docs & CR, Sondages éclairs, Questions reçues / FAQ, Journal d'activité et votre mot de passe.";
+    ? "Tous les droits : Menu, Agenda (+ albums photos), Questions/FAQ, Statistiques de visites, Journal d'activité, Info flash, Actualités, Docs & CR, Sondages éclairs, Prévention, Équipe RPE, Écoles et Thèmes."
+    : "Gestion du quotidien : Menu de la semaine, Agenda (+ évènements de l'année & albums photos), Questions reçues / FAQ, Statistiques de visites, Journal d'activité et votre mot de passe.";
   box.innerHTML = `
     <div class="card" style="max-width:520px;">
       <h3 style="color:var(--primary-dark); margin-bottom:4px;">🔑 Mon compte RPE</h3>
