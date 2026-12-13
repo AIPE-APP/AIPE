@@ -272,6 +272,16 @@ function handleHashDeepLink() {
     }
     return;
   }
+  const agendaAlbumMatch = /^#agenda-event-(.+)$/.exec(hash);
+  if (agendaAlbumMatch) {
+    const targetId = decodeURIComponent(agendaAlbumMatch[1]);
+    const exists = (appData.agenda || []).some(ev => String(ev.ID).trim() === String(targetId).trim());
+    if (exists) {
+      navigateTo("agenda");
+      openAgendaEventAlbum(targetId);
+    }
+    return;
+  }
   const simplePages = ["accueil", "aipe", "equipe", "menu", "agenda", "prevention", "echanges", "documents", "sondages"];
   const key = hash.replace(/^#/, "").toLowerCase();
   if (simplePages.includes(key)) {
@@ -378,6 +388,9 @@ function navigateTo(target) {
   if (target === "prevention") {
     if (activePreventionId) closePreventionArticle();
     if (activePrevThemeId) closePreventionThemePage();
+  }
+  if (target === "agenda" && activeAgendaAlbumId) {
+    closeAgendaEventAlbum();
   }
   document.querySelectorAll(".page-section").forEach(sec => sec.classList.remove("active"));
   const targetSec = document.getElementById("sec-" + target);
@@ -502,15 +515,35 @@ function applyPublicPayload(json) {
   renderAll();
 }
 
+const UNIQUE_VISIT_DATE_KEY = "aipe_unique_visit_date_v1";
+
+function shouldCountUniqueVisitToday() {
+  try {
+    const todayIso = getLocalTodayIso();
+    return localStorage.getItem(UNIQUE_VISIT_DATE_KEY) !== todayIso;
+  } catch (e) {
+    return false;
+  }
+}
+
+function markUniqueVisitCountedToday() {
+  try {
+    localStorage.setItem(UNIQUE_VISIT_DATE_KEY, getLocalTodayIso());
+  } catch (e) {}
+}
+
 async function fetchPublicData(attempt = 1) {
   if (!API_URL) return;
   isLoadingPublicData = true;
+  const countUnique = shouldCountUniqueVisitToday();
+  const uniqueParam = countUnique ? "&uniqueVisit=1" : "";
   try {
-    const res = await fetch(`${API_URL}?action=getPublicData&_t=${Date.now()}`, {
+    const res = await fetch(`${API_URL}?action=getPublicData${uniqueParam}&_t=${Date.now()}`, {
       cache: "no-store"
     });
     const json = await res.json();
     if (json && json.status === "success") {
+      if (countUnique) markUniqueVisitCountedToday();
       applyPublicPayload(json);
       return;
     }
@@ -1887,6 +1920,12 @@ function renderAgendaAddPanel() {
             <label>Modalités de participation (optionnel)</label>
             <input type="text" name="Modalites" class="form-control" placeholder="Ex : Entrée libre / Sur inscription">
           </div>
+          <div class="form-group">
+            <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:700; color:var(--primary-dark);">
+              <input type="checkbox" name="Evenement_Annee" value="Oui">
+              ⭐ Afficher dans « Les évènements de l'année » (avec page photos)
+            </label>
+          </div>
           <button type="submit" id="cal-add-submit-btn" class="btn-primary">Enregistrer l'événement dans l'agenda</button>
           <p id="cal-add-feedback" style="margin-top:8px; font-size:0.85rem; font-weight:700; color:var(--primary-dark);"></p>
         </form>
@@ -1928,6 +1967,7 @@ async function submitAgendaEventFromCalendar(e) {
   const feedback = document.getElementById("cal-add-feedback");
   const formData = new FormData(e.target);
   const item = Object.fromEntries(formData.entries());
+  item.Evenement_Annee = formData.get("Evenement_Annee") === "Oui" ? "Oui" : "";
   if (!item.Date_Fin || item.Date_Fin < item.Date) {
     item.Date_Fin = item.Date;
   }
@@ -2012,6 +2052,8 @@ function setAgendaFilter(filter, btn) {
 }
 
 function renderAgendaEventCard(ev, todayIso, isPast) {
+  const photos = parseEventPhotos(ev);
+  const showAlbumBtn = isEventOfTheYear(ev) || photos.length > 0;
   return `
     <div class="card event-card-clickable" style="${isPast ? "opacity:0.75;" : ""}" onclick="openEventBubble('${escapeAttr(ev.ID)}')">
       <div class="card-header">
@@ -2030,14 +2072,19 @@ function renderAgendaEventCard(ev, todayIso, isPast) {
           <strong>Modalités :</strong> ${escapeHtml(ev.Modalites)}
         </p>
       ` : ""}
-      <div class="prev-card-footer-hint">
+      <div class="prev-card-footer-hint" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
         <span>🔍 Cliquer pour ouvrir le détail / Ajouter à mon agenda${adminSession ? " / Modifier" : ""}</span>
+        ${showAlbumBtn ? `<button type="button" class="btn-edit" style="padding:4px 10px; font-size:0.76rem;" onclick="event.stopPropagation(); openAgendaEventAlbum('${escapeAttr(ev.ID)}')">📸 ${photos.length ? `Album (${photos.length})` : "Page photos →"}</button>` : ""}
       </div>
     </div>
   `;
 }
 
 function renderAgenda() {
+  renderYearEventsSection();
+  if (activeAgendaAlbumId) {
+    renderAgendaEventAlbumPage();
+  }
   const container = document.getElementById("agenda-list");
   if (!container) return;
   const todayIso = getLocalTodayIso();
@@ -2146,6 +2193,12 @@ function openEventBubble(eventId, startInEditMode = false) {
           <label>Modalités de participation (optionnel)</label>
           <input type="text" name="Modalites" class="form-control" value="${escapeHtml(ev.Modalites || "")}">
         </div>
+        <div class="form-group">
+          <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:700; color:var(--primary-dark);">
+            <input type="checkbox" name="Evenement_Annee" value="Oui" ${isEventOfTheYear(ev) ? "checked" : ""}>
+            ⭐ Afficher dans « Les évènements de l'année » (page photos)
+          </label>
+        </div>
         <div class="admin-actions">
           <button type="submit" id="bubble-ev-save-btn" class="btn-primary">💾 Enregistrer les modifications</button>
           <button type="button" class="chip" onclick="openEventBubble('${escapeAttr(ev.ID)}', false)">Annuler</button>
@@ -2175,6 +2228,9 @@ function openEventBubble(eventId, startInEditMode = false) {
         </p>
       ` : ""}
       <div style="margin-top:14px; display:flex; gap:8px; flex-wrap:wrap;">
+        ${(isEventOfTheYear(ev) || parseEventPhotos(ev).length > 0 || adminSession) ? `
+          <button type="button" class="btn-primary" style="padding:8px 13px; font-size:0.84rem;" onclick="closeEventBubble(); openAgendaEventAlbum('${escapeAttr(ev.ID)}')">📸 ${parseEventPhotos(ev).length ? `Voir l'album (${parseEventPhotos(ev).length} photo${parseEventPhotos(ev).length > 1 ? "s" : ""})` : "Ouvrir la page photos"}</button>
+        ` : ""}
         <button type="button" class="btn-ics" onclick="downloadEventIcs('${escapeAttr(ev.ID)}')">📲 Ajouter à mon agenda (.ics)</button>
         <button type="button" class="btn-wa-share" onclick="shareEventOnWhatsApp('${escapeAttr(ev.ID)}')">📤 Partager WhatsApp</button>
       </div>
@@ -2225,6 +2281,12 @@ async function submitEventBubbleEdit(e, eventId) {
 
   const formData = new FormData(e.target);
   const item = Object.fromEntries(formData.entries());
+  item.Evenement_Annee = formData.get("Evenement_Annee") === "Oui" ? "Oui" : "Non";
+  const pool = (adminDashboardData && adminDashboardData.agenda) ? adminDashboardData.agenda : (appData.agenda || []);
+  const existingEv = pool.find(x => String(x.ID).trim() === String(eventId).trim());
+  if (existingEv && existingEv.Photos_Drive !== undefined) {
+    item.Photos_Drive = existingEv.Photos_Drive;
+  }
   if (!item.Date_Fin || item.Date_Fin < item.Date) item.Date_Fin = item.Date;
 
   try {
@@ -3288,17 +3350,48 @@ function renderAdminStats() {
     bar.innerHTML = "";
     return;
   }
-  const findStat = (cle) => {
+  const findStat = (cle, fallback = "0") => {
     const row = adminDashboardData.stats.find(s => String(s.Cle || "").trim() === cle);
-    return row && row.Valeur !== "" && row.Valeur !== undefined ? row.Valeur : "0";
+    return row && row.Valeur !== "" && row.Valeur !== undefined ? String(row.Valeur) : fallback;
   };
-  const visites = findStat("Visites_Totales");
-  const questions = findStat("Questions_Recues");
-  const prevViews = findStat("Consultations_Prevention");
+  const todayIso = getLocalTodayIso();
+  const statDate = findStat("Visites_Jour_Date", "").trim();
+  const visitesJour = (statDate === todayIso) ? findStat("Visites_Uniques_Jour", "0") : "0";
+  const visitesCumul = findStat("Visites_Totales", "0");
+  const questions = findStat("Questions_Recues", "0");
+  const prevViews = findStat("Consultations_Prevention", "0");
+
+  let histHtml = "";
+  try {
+    const rawHist = findStat("Visites_Historique_Jours", "");
+    if (rawHist) {
+      const parsed = JSON.parse(rawHist);
+      if (parsed && typeof parsed === "object") {
+        const lastDays = Object.keys(parsed).sort().slice(-7).reverse();
+        if (lastDays.length) {
+          histHtml = `
+            <div class="admin-daily-visits-strip">
+              <span>📊 <strong>Visiteurs uniques / jour (7 derniers jours) :</strong></span>
+              ${lastDays.map(d => {
+                const p = d.split("-");
+                const lbl = p.length === 3 ? `${p[2]}/${p[1]}` : d;
+                return `<span class="admin-daily-chip">${escapeHtml(lbl)} : ${escapeHtml(String(parsed[d]))}</span>`;
+              }).join("")}
+            </div>
+          `;
+        }
+      }
+    }
+  } catch (e) {}
+
   bar.innerHTML = `
     <div class="admin-stat-pill">
-      <div class="admin-stat-val">👀 ${escapeHtml(visites)}</div>
-      <div class="admin-stat-lbl">Visites totales</div>
+      <div class="admin-stat-val">📅 ${escapeHtml(visitesJour)}</div>
+      <div class="admin-stat-lbl">Visiteurs uniques aujourd'hui</div>
+    </div>
+    <div class="admin-stat-pill">
+      <div class="admin-stat-val">👥 ${escapeHtml(visitesCumul)}</div>
+      <div class="admin-stat-lbl">Visites uniques (cumul)</div>
     </div>
     <div class="admin-stat-pill">
       <div class="admin-stat-val">💬 ${escapeHtml(questions)}</div>
@@ -3308,6 +3401,7 @@ function renderAdminStats() {
       <div class="admin-stat-val">💛 ${escapeHtml(prevViews)}</div>
       <div class="admin-stat-lbl">Lectures prévention</div>
     </div>
+    ${histHtml}
   `;
 }
 
@@ -3539,6 +3633,13 @@ function openAdminItemForm(table, id) {
       </div>
       <div class="form-group"><label>Description (optionnel)</label><textarea name="Description" class="form-control" rows="2">${escapeHtml(item.Description || "")}</textarea></div>
       <div class="form-group"><label>Modalités (optionnel)</label><input name="Modalites" class="form-control" value="${escapeHtml(item.Modalites || "")}"></div>
+      <div class="form-group">
+        <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:700; color:var(--primary-dark);">
+          <input type="checkbox" name="Evenement_Annee" value="Oui" ${(id ? isEventOfTheYear(item) : false) ? "checked" : ""}>
+          ⭐ Afficher dans « Les évènements de l'année » (page photos)
+        </label>
+      </div>
+      <input type="hidden" name="Photos_Drive" value="${escapeAttr(item.Photos_Drive || "")}">
     `;
   } else if (table === "Actualites") {
     fieldsHtml = `
@@ -3649,8 +3750,11 @@ async function adminSaveItem(e, table, id) {
       return;
     }
   }
-  if (table === "Agenda" && (!item.Date_Fin || item.Date_Fin < item.Date)) {
-    item.Date_Fin = item.Date;
+  if (table === "Agenda") {
+    item.Evenement_Annee = e.target.querySelector('input[name="Evenement_Annee"]')?.checked ? "Oui" : "Non";
+    if (!item.Date_Fin || item.Date_Fin < item.Date) {
+      item.Date_Fin = item.Date;
+    }
   }
 
   try {
@@ -6324,4 +6428,410 @@ function renderPreventionThemePage() {
       ${bodyHtml}
     </div>
   `;
+}
+
+
+// ================= V21 : LES ÉVÈNEMENTS DE L'ANNÉE & ALBUMS PHOTOS =================
+let activeAgendaAlbumId = null;
+let editEventAlbumPhotos = [];
+
+function parseEventPhotos(ev) {
+  if (!ev || !ev.Photos_Drive) return [];
+  return String(ev.Photos_Drive)
+    .split(/[\n,]+/)
+    .map(u => safeUrl(u.trim(), true))
+    .filter(Boolean);
+}
+
+function isEventOfTheYear(ev) {
+  if (!ev) return false;
+  const flag = String(ev.Evenement_Annee || "").trim().toLowerCase();
+  if (["oui", "yes", "true", "1", "phare"].includes(flag)) return true;
+  if (["non", "no", "false", "0"].includes(flag)) return false;
+  if (parseEventPhotos(ev).length > 0) return true;
+  const title = String(ev.Titre || "").toLowerCase();
+  if (
+    title.includes("date limite") ||
+    title.includes("inscription") ||
+    title.includes("annulation") ||
+    title.includes("conseil d'école") ||
+    title.includes("conseil d’école") ||
+    title.includes("commission") ||
+    title.includes("réunion") ||
+    title.includes("reunion")
+  ) {
+    return false;
+  }
+  return Boolean(title.trim());
+}
+
+function getYearEventThemeVisual(ev) {
+  const t = String(ev && ev.Titre || "").toLowerCase();
+  if (t.includes("noël") || t.includes("noel") || t.includes("cadeau")) {
+    return { emoji: "🎄", bg: "linear-gradient(135deg, #D9F2EC 0%, #FFE8EC 100%)" };
+  }
+  if (t.includes("galette") || t.includes("roi")) {
+    return { emoji: "👑", bg: "linear-gradient(135deg, #FFF5CC 0%, #FFE4B5 100%)" };
+  }
+  if (t.includes("crêpe") || t.includes("crepe") || t.includes("gâteau") || t.includes("gateau") || t.includes("goûter") || t.includes("gouter")) {
+    return { emoji: "🥞", bg: "linear-gradient(135deg, #FFF0DC 0%, #FFE0B8 100%)" };
+  }
+  if (t.includes("carnaval")) {
+    return { emoji: "🎭", bg: "linear-gradient(135deg, #FCE4EC 0%, #FFF3CD 100%)" };
+  }
+  if (t.includes("pâques") || t.includes("paques") || t.includes("œuf") || t.includes("oeuf")) {
+    return { emoji: "🐰", bg: "linear-gradient(135deg, #E8F6D8 0%, #FFF5CC 100%)" };
+  }
+  if (t.includes("kermesse") || t.includes("fête") || t.includes("fete") || t.includes("spectacle")) {
+    return { emoji: "🎪", bg: "linear-gradient(135deg, #DCF4F8 0%, #FFE4EC 100%)" };
+  }
+  if (t.includes("éco") || t.includes("eco") || t.includes("nature") || t.includes("ramassage") || t.includes("terre")) {
+    return { emoji: "🌱", bg: "linear-gradient(135deg, #E6F6DB 0%, #D9F2EC 100%)" };
+  }
+  return { emoji: "🎉", bg: "linear-gradient(135deg, #E3F6F9 0%, #FFF3DA 100%)" };
+}
+
+function renderYearEventsSection() {
+  const box = document.getElementById("agenda-year-events-section");
+  if (!box) return;
+  const list = getFilteredAgendaEvents()
+    .filter(isEventOfTheYear)
+    .sort((a, b) => String(a.Date || "").localeCompare(String(b.Date || "")));
+
+  if (!list.length) {
+    box.innerHTML = "";
+    return;
+  }
+
+  box.innerHTML = `
+    <div class="year-events-header">
+      <div>
+        <h3 class="section-title" style="margin:0;">📸 Les évènements de l'année</h3>
+        <p class="year-events-sub">Retrouvez les temps forts de l'AIPE et cliquez sur un évènement pour découvrir ses photos souvenirs.</p>
+      </div>
+      <span class="badge badge-both">${list.length} temps fort${list.length > 1 ? "s" : ""}</span>
+    </div>
+    <div class="year-events-grid">
+      ${list.map(ev => {
+        const photos = parseEventPhotos(ev);
+        const vis = getYearEventThemeVisual(ev);
+        const coverHtml = photos.length
+          ? `<img src="${escapeAttr(photos[0])}" alt="${escapeAttr(ev.Titre)}" loading="lazy">`
+          : `<span class="year-event-cover-emoji" aria-hidden="true">${vis.emoji}</span>`;
+        const photoPill = photos.length
+          ? `📸 ${photos.length} photo${photos.length > 1 ? "s" : ""}`
+          : `📸 Album à venir`;
+        return `
+          <article class="year-event-card" onclick="openAgendaEventAlbum('${escapeAttr(ev.ID)}')">
+            <div class="year-event-cover" style="background:${vis.bg};">
+              ${coverHtml}
+              <span class="year-event-date-pill">📆 ${escapeHtml(formatEventDateRange(ev))}</span>
+              <span class="year-event-photo-pill">${photoPill}</span>
+            </div>
+            <div class="year-event-body">
+              <div class="year-event-title">${escapeHtml(ev.Titre)}</div>
+              <div class="year-event-meta">📍 ${escapeHtml(ev.Lieu || "Ferrières-en-Brie")}</div>
+              <div class="year-event-cta">
+                <span>${photos.length ? "Voir les photos de l'évènement" : (adminSession ? "Ouvrir & ajouter des photos" : "Découvrir l'évènement")}</span>
+                <span aria-hidden="true">→</span>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join("")}
+    </div>
+  `;
+}
+
+function openAgendaEventAlbum(eventId) {
+  const pool = (adminDashboardData && adminDashboardData.agenda) ? adminDashboardData.agenda : (appData.agenda || []);
+  const raw = pool.find(item => String(item.ID).trim() === String(eventId).trim());
+  if (!raw) return;
+  activeAgendaAlbumId = String(raw.ID);
+  editEventAlbumPhotos = parseEventPhotos(raw);
+
+  const mainView = document.getElementById("agenda-main-view");
+  const albumView = document.getElementById("agenda-event-page");
+  if (mainView) mainView.classList.add("hidden");
+  if (albumView) albumView.classList.remove("hidden");
+
+  try {
+    history.replaceState(null, "", window.location.pathname + window.location.search + "#agenda-event-" + encodeURIComponent(activeAgendaAlbumId));
+  } catch (e) {}
+
+  renderAgendaEventAlbumPage();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function closeAgendaEventAlbum() {
+  activeAgendaAlbumId = null;
+  editEventAlbumPhotos = [];
+  const mainView = document.getElementById("agenda-main-view");
+  const albumView = document.getElementById("agenda-event-page");
+  if (albumView) {
+    albumView.classList.add("hidden");
+    albumView.innerHTML = "";
+  }
+  if (mainView) mainView.classList.remove("hidden");
+  if (String(window.location.hash || "").startsWith("#agenda-event-")) {
+    try {
+      history.replaceState(null, "", window.location.pathname + window.location.search);
+    } catch (e) {}
+  }
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function renderAgendaEventAlbumPage() {
+  const box = document.getElementById("agenda-event-page");
+  if (!box || !activeAgendaAlbumId) return;
+  const pool = (adminDashboardData && adminDashboardData.agenda) ? adminDashboardData.agenda : (appData.agenda || []);
+  const raw = pool.find(item => String(item.ID).trim() === String(activeAgendaAlbumId).trim());
+  if (!raw) {
+    closeAgendaEventAlbum();
+    return;
+  }
+  const ev = normalizeEventRecord(raw);
+  const photos = parseEventPhotos(ev);
+  const vis = getYearEventThemeVisual(ev);
+
+  const galleryHtml = photos.length
+    ? `
+      <div class="card">
+        <div class="card-header" style="margin-bottom:4px;">
+          <h3 style="color:var(--primary-dark); font-size:1.02rem;">🖼️ Photos de l'évènement (${photos.length})</h3>
+          <span style="font-size:0.78rem; color:var(--text-muted);">Touchez une photo pour l'agrandir</span>
+        </div>
+        <div class="event-album-gallery">
+          ${photos.map((url, idx) => `
+            <div class="event-album-photo-tile" data-url="${escapeAttr(url)}" data-caption="${escapeAttr(ev.Titre + " — Photo " + (idx + 1))}" onclick="openImageLightboxFromEl(this)">
+              <img src="${escapeAttr(url)}" alt="${escapeAttr(ev.Titre + " photo " + (idx + 1))}" loading="lazy">
+            </div>
+          `).join("")}
+        </div>
+      </div>
+    `
+    : `
+      <div class="event-album-empty">
+        <div style="font-size:2.3rem; margin-bottom:6px;">${vis.emoji} 📸</div>
+        <p style="font-weight:700; color:var(--primary-dark); margin-bottom:4px;">Les photos de cet évènement arrivent bientôt !</p>
+        <p style="font-size:0.84rem;">L'équipe AIPE publiera ici quelques clichés souvenirs après l'évènement.</p>
+      </div>
+    `;
+
+  const rpeBoxHtml = adminSession
+    ? `
+      <div class="card" style="border:2px solid var(--primary); margin-top:14px;">
+        <h4 style="color:var(--primary-dark); margin-bottom:8px;">📸 Gérer l'album photos (Espace RPE)</h4>
+        <div class="event-album-rpe-rule">
+          ⚠️ <strong>Rappel confidentialité AIPE :</strong> ne publiez aucune photo d'enfant reconnaissable sans autorisation parentale explicite (privilégiez les stands, décors, préparations ou vues de dos).
+        </div>
+        <div class="form-group">
+          <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:700; color:var(--primary-dark);">
+            <input type="checkbox" id="event-album-pin-checkbox" ${isEventOfTheYear(ev) ? "checked" : ""}>
+            ⭐ Afficher cet évènement dans « Les évènements de l'année »
+          </label>
+        </div>
+        <div class="form-group">
+          <label>Ajouter des photos (depuis votre téléphone/PC ou par Ctrl+V)</label>
+          <div id="event-album-paste-zone" class="paste-drop-zone" tabindex="0">
+            📋 Cliquez ici puis faites <strong>Ctrl+V</strong> pour coller une photo<br>
+            <span style="font-size:0.78rem; color:var(--text-muted);">ou sélectionnez une ou plusieurs images :</span><br>
+            <input type="file" id="event-album-file-input" accept="image/*" multiple style="margin-top:8px; font-size:0.82rem;" onchange="handleEventAlbumFileSelect(event)">
+          </div>
+          <div id="event-album-edit-thumbs" class="event-album-edit-thumbs"></div>
+        </div>
+        <div class="admin-actions">
+          <button type="button" id="btn-save-event-album" class="btn-primary" onclick="saveEventAlbumChanges('${escapeAttr(ev.ID)}')">💾 Enregistrer l'album</button>
+        </div>
+      </div>
+    `
+    : "";
+
+  box.innerHTML = `
+    <div class="prev-detail-topbar" style="margin-bottom:12px;">
+      <button type="button" class="btn-back-prev" onclick="closeAgendaEventAlbum()">← Retour à l'agenda</button>
+      <div style="display:flex; gap:6px; flex-wrap:wrap;">
+        <button type="button" class="btn-ics" onclick="downloadEventIcs('${escapeAttr(ev.ID)}')">📲 .ics</button>
+        <button type="button" class="btn-wa-share" onclick="shareEventAlbumOnWhatsApp('${escapeAttr(ev.ID)}')">💬 WhatsApp</button>
+        ${adminSession ? `<button type="button" class="btn-edit" onclick="openEventBubble('${escapeAttr(ev.ID)}', true)">✏️ Modifier l'évènement</button>` : ""}
+      </div>
+    </div>
+
+    <div class="event-album-hero">
+      <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:8px;">
+        <span class="badge badge-both">${vis.emoji} Évènement de l'année</span>
+        ${getEcoleBadge(ev.Ecole)}
+        ${getEventCountdownBadge(ev, getLocalTodayIso())}
+      </div>
+      <h2 style="color:var(--primary-dark); font-size:1.28rem; line-height:1.3; margin-bottom:8px;">${escapeHtml(ev.Titre)}</h2>
+      <p style="font-size:0.9rem; font-weight:700; color:var(--primary-dark); margin-bottom:8px;">
+        📆 ${escapeHtml(formatEventDateTimeLine(ev))} • 📍 ${escapeHtml(ev.Lieu || "Ferrières-en-Brie")}
+      </p>
+      ${ev.Description ? `<p style="font-size:0.92rem; line-height:1.55; color:var(--text); white-space:pre-line; margin-bottom:8px;">${escapeHtml(ev.Description)}</p>` : ""}
+      ${ev.Modalites ? `
+        <p style="font-size:0.84rem; background:rgba(255,255,255,0.85); border:1px solid #CFE8EC; padding:8px 12px; border-radius:10px; color:var(--primary-dark);">
+          ℹ️ <strong>Modalités :</strong> ${escapeHtml(ev.Modalites)}
+        </p>
+      ` : ""}
+    </div>
+
+    ${galleryHtml}
+    ${rpeBoxHtml}
+  `;
+
+  if (adminSession) {
+    renderEventAlbumEditThumbs();
+    const pasteZone = document.getElementById("event-album-paste-zone");
+    if (pasteZone) {
+      pasteZone.addEventListener("paste", e => {
+        if (!adminSession) return;
+        const items = (e.clipboardData || e.originalEvent.clipboardData).items;
+        for (let i = 0; i < items.length; i++) {
+          if (items[i].type.indexOf("image") !== -1) {
+            uploadEventAlbumPhotoFile(items[i].getAsFile());
+          }
+        }
+      });
+    }
+  }
+}
+
+function renderEventAlbumEditThumbs() {
+  const wrap = document.getElementById("event-album-edit-thumbs");
+  if (!wrap) return;
+  if (!editEventAlbumPhotos.length) {
+    wrap.innerHTML = `<span style="font-size:0.8rem; color:var(--text-muted);">Aucune photo ajoutée pour le moment.</span>`;
+    return;
+  }
+  wrap.innerHTML = editEventAlbumPhotos.map((url, idx) => `
+    <div class="event-album-thumb-item">
+      <img src="${escapeAttr(url)}" alt="Photo ${idx + 1}">
+      <button type="button" class="event-album-thumb-del" title="Retirer cette photo" onclick="removeEventAlbumPhoto(${idx})">×</button>
+    </div>
+  `).join("");
+}
+
+function removeEventAlbumPhoto(idx) {
+  if (!adminSession) return;
+  editEventAlbumPhotos.splice(idx, 1);
+  renderEventAlbumEditThumbs();
+}
+
+function handleEventAlbumFileSelect(e) {
+  if (!adminSession) return;
+  const files = e.target.files ? Array.from(e.target.files) : [];
+  files.forEach(file => uploadEventAlbumPhotoFile(file));
+  e.target.value = "";
+}
+
+function uploadEventAlbumPhotoFile(file) {
+  if (!file || !adminSession) return;
+  const reader = new FileReader();
+  reader.onload = async ev => {
+    showSyncPill("⏳ Optimisation et envoi de la photo...");
+    const url = await uploadImageToDriveEndpoint("uploadEventPhoto", file, ev.target.result);
+    if (url) {
+      editEventAlbumPhotos.push(url);
+      renderEventAlbumEditThumbs();
+      showSyncPill("✅ Photo ajoutée — pensez à cliquer sur Enregistrer l'album", true);
+    } else {
+      hideSyncPill();
+    }
+  };
+  reader.readAsDataURL(file);
+}
+
+async function saveEventAlbumChanges(eventId) {
+  if (!adminSession) return;
+  const btn = document.getElementById("btn-save-event-album");
+  if (btn && btn.disabled) return;
+  const pool = (adminDashboardData && adminDashboardData.agenda) ? adminDashboardData.agenda : (appData.agenda || []);
+  const raw = pool.find(item => String(item.ID).trim() === String(eventId).trim());
+  if (!raw) return;
+  const ev = normalizeEventRecord(raw);
+  const pinEl = document.getElementById("event-album-pin-checkbox");
+  const pinVal = pinEl && pinEl.checked ? "Oui" : "Non";
+  const photosCsv = editEventAlbumPhotos.join(",");
+
+  const updatedItem = {
+    Titre: ev.Titre,
+    Date: ev.Date,
+    Date_Fin: ev.Date_Fin || ev.Date,
+    Heure: ev.Heure || "",
+    Heure_Fin: ev.Heure_Fin || "",
+    Ecole: ev.Ecole || "Les deux",
+    Lieu: ev.Lieu || "",
+    Description: ev.Description || "",
+    Modalites: ev.Modalites || "",
+    Evenement_Annee: pinVal,
+    Photos_Drive: photosCsv
+  };
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "⏳ Enregistrement...";
+  }
+
+  const prevSnapshot = JSON.parse(JSON.stringify(appData.agenda || []));
+  appData.agenda = (appData.agenda || []).map(x => String(x.ID) === String(eventId) ? { ...x, ...updatedItem } : x);
+  if (adminDashboardData && adminDashboardData.agenda) {
+    adminDashboardData.agenda = adminDashboardData.agenda.map(x => String(x.ID) === String(eventId) ? { ...x, ...updatedItem } : x);
+  }
+  renderYearEventsSection();
+  renderAgendaEventAlbumPage();
+
+  if (!API_URL) {
+    showSyncPill("✅ Album enregistré (démo locale)", true);
+    return;
+  }
+
+  showSyncPill("⏳ Enregistrement de l'album photos...");
+  try {
+    const res = await fetch(API_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "editItem",
+        identifiant: adminSession.identifiant,
+        motDePasse: adminSession.motDePasse,
+        table: "Agenda",
+        id: eventId,
+        item: updatedItem
+      })
+    });
+    const json = await res.json();
+    if (json.status === "success") {
+      adminDashboardData = json.adminData;
+      if (json.publicData) applyPublicPayload(json.publicData);
+      editEventAlbumPhotos = parseEventPhotos(updatedItem);
+      renderAgendaEventAlbumPage();
+      showSyncPill("✅ Album photos enregistré !", true);
+    } else {
+      appData.agenda = prevSnapshot;
+      renderAll();
+      hideSyncPill();
+      alert("❌ " + (json.message || "Erreur lors de l'enregistrement de l'album."));
+    }
+  } catch (err) {
+    appData.agenda = prevSnapshot;
+    renderAll();
+    hideSyncPill();
+    alert("❌ Erreur de connexion lors de l'enregistrement de l'album.");
+  } finally {
+    const curBtn = document.getElementById("btn-save-event-album");
+    if (curBtn) {
+      curBtn.disabled = false;
+      curBtn.textContent = "💾 Enregistrer l'album";
+    }
+  }
+}
+
+function shareEventAlbumOnWhatsApp(eventId) {
+  const pool = appData.agenda || [];
+  const raw = pool.find(item => String(item.ID).trim() === String(eventId).trim());
+  if (!raw) return;
+  const ev = normalizeEventRecord(raw);
+  const photos = parseEventPhotos(ev);
+  const url = buildAppShareUrl("#agenda-event-" + encodeURIComponent(ev.ID));
+  const msg = `📸 *AIPE Ferrières-en-Brie — ${ev.Titre}*\n📆 ${formatEventDateTimeLine(ev)} • 📍 ${ev.Lieu || "Ferrières-en-Brie"}\n${photos.length ? `Découvrez les ${photos.length} photo(s) de l'évènement sur l'application :` : "Retrouvez l'évènement et son album photos sur l'application :"}\n${url}`;
+  window.open("https://wa.me/?text=" + encodeURIComponent(msg), "_blank", "noopener");
 }
