@@ -287,7 +287,7 @@ async function restoreAdminSessionIfAny() {
     if (!saved || !saved.identifiant || !saved.motDePasse) return;
     adminSession = saved;
     const welcomeEl = document.getElementById("admin-welcome-msg");
-    if (welcomeEl) welcomeEl.textContent = `Connecté en tant que ${adminSession.nomAffiche || adminSession.identifiant}`;
+    if (welcomeEl) welcomeEl.textContent = formatAdminWelcomeText();
     renderAll();
     if (!API_URL) return;
     const res = await fetch(API_URL, {
@@ -308,8 +308,9 @@ async function restoreAdminSessionIfAny() {
       };
       sessionStorage.setItem(ADMIN_SESSION_STORAGE_KEY, JSON.stringify(adminSession));
       adminDashboardData = json.adminData;
-      if (welcomeEl) welcomeEl.textContent = `Connecté en tant que ${adminSession.nomAffiche}`;
+      if (welcomeEl) welcomeEl.textContent = formatAdminWelcomeText();
       if (json.publicData) applyPublicPayload(json.publicData);
+      updateAdminVisibility();
       renderAdminStats();
     } else {
       sessionStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
@@ -543,27 +544,51 @@ function renderAll() {
   updateHomeQuickBadges();
 }
 
+const SUPER_ADMIN_ONLY_TABS = ["Prevention", "Ecoles", "RPE", "themes"];
+
+function isSuperAdminSession() {
+  return Boolean(adminSession && String(adminSession.role || "").trim().toLowerCase() === "superadmin");
+}
+
+function formatAdminWelcomeText() {
+  if (!adminSession) return "";
+  const badge = isSuperAdminSession() ? "👑 SuperAdmin — Accès complet" : "🛡️ RPE_Admin — Gestion du quotidien";
+  return `Connecté en tant que ${adminSession.nomAffiche} (${badge})`;
+}
+
 function updateAdminVisibility() {
   const isAdm = Boolean(adminSession);
+  const isSuper = isSuperAdminSession();
+
   const headerBtn = document.getElementById("btn-admin-header");
   if (headerBtn) {
     headerBtn.textContent = isAdm ? `🔓 ${adminSession.nomAffiche}` : "🔒 RPE";
     headerBtn.classList.toggle("connected", isAdm);
   }
-  const editConseilBtn = document.getElementById("btn-edit-conseil-home");
-  if (editConseilBtn) editConseilBtn.classList.toggle("hidden", !isAdm);
 
+  const welcomeEl = document.getElementById("admin-welcome-msg");
+  if (welcomeEl && isAdm) welcomeEl.textContent = formatAdminWelcomeText();
+
+  // Réservé aux SuperAdmin uniquement
+  const editConseilBtn = document.getElementById("btn-edit-conseil-home");
+  if (editConseilBtn) editConseilBtn.classList.toggle("hidden", !isSuper);
+
+  const addEquipeBtn = document.getElementById("btn-equipe-quick-add");
+  if (addEquipeBtn) addEquipeBtn.classList.toggle("hidden", !isSuper);
+
+  const addPrevBtn = document.getElementById("btn-prev-quick-add");
+  if (addPrevBtn) addPrevBtn.classList.toggle("hidden", !isSuper);
+
+  document.querySelectorAll('#admin-tabs-bar [data-superadmin-only="true"]').forEach(btn => {
+    btn.classList.toggle("hidden", !isSuper);
+  });
+
+  // Ouvert à tous les RPE connectés (SuperAdmin + RPE_Admin) : gestion du quotidien
   const addActuBtn = document.getElementById("btn-home-add-actu");
   if (addActuBtn) addActuBtn.classList.toggle("hidden", !isAdm);
 
-  const addEquipeBtn = document.getElementById("btn-equipe-quick-add");
-  if (addEquipeBtn) addEquipeBtn.classList.toggle("hidden", !isAdm);
-
   const editMenuBtn = document.getElementById("btn-menu-quick-edit");
   if (editMenuBtn) editMenuBtn.classList.toggle("hidden", !isAdm);
-
-  const addPrevBtn = document.getElementById("btn-prev-quick-add");
-  if (addPrevBtn) addPrevBtn.classList.toggle("hidden", !isAdm);
 
   const addFaqBtn = document.getElementById("btn-faq-quick-add");
   if (addFaqBtn) addFaqBtn.classList.toggle("hidden", !isAdm);
@@ -646,7 +671,7 @@ function toggleEditConseilHome(forceState) {
   const ed = document.getElementById("home-conseil-editor");
   const inp = document.getElementById("home-conseil-input");
   const show = forceState !== undefined ? forceState : ed.classList.contains("hidden");
-  if (show && !adminSession) return;
+  if (show && !isSuperAdminSession()) return;
   if (show) {
     inp.value = appData.conseilMois || DEFAULT_CONSEIL_MOIS;
     ed.classList.remove("hidden");
@@ -656,7 +681,7 @@ function toggleEditConseilHome(forceState) {
 }
 
 async function saveConseilFromHome() {
-  if (!adminSession) return;
+  if (!isSuperAdminSession()) return;
   const texte = document.getElementById("home-conseil-input").value.trim();
   if (!texte) return;
   const previous = appData.conseilMois;
@@ -983,7 +1008,7 @@ function renderEquipe() {
           ${r.Missions_Projets ? `<div class="member-missions">🎯 <strong>Missions :</strong> ${escapeHtml(r.Missions_Projets)}</div>` : ""}
         </div>
 
-        ${adminSession ? `
+        ${isSuperAdminSession() ? `
           <div class="admin-actions" style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
             <button type="button" class="btn-edit" onclick="openEquipeQuickForm('${escapeAttr(r.ID)}')">✏️ Modifier</button>
             <button type="button" class="btn-del" onclick="deleteEquipeMember('${escapeAttr(r.ID)}')">🗑️ Supprimer</button>
@@ -1013,7 +1038,7 @@ function clearRpePhotoField() {
 }
 
 function openEquipeQuickForm(id) {
-  if (!adminSession) return;
+  if (!isSuperAdminSession()) return;
   const box = document.getElementById("equipe-quick-box");
   const pool = (adminDashboardData && adminDashboardData.rpe) ? adminDashboardData.rpe : (appData.rpe || []);
   const m = id ? pool.find(item => String(item.ID) === String(id)) : null;
@@ -1110,6 +1135,7 @@ async function uploadImageToDriveEndpoint(actionName, file, dataUrl, statusCallb
 }
 
 function handleRpePhotoFileSelect(e) {
+  if (!isSuperAdminSession()) return;
   const file = e.target.files && e.target.files[0];
   if (!file) return;
   const reader = new FileReader();
@@ -1125,7 +1151,7 @@ function handleRpePhotoFileSelect(e) {
 
 async function submitEquipeQuickForm(e) {
   e.preventDefault();
-  if (!adminSession) return;
+  if (!isSuperAdminSession()) return;
   const btn = document.getElementById("equipe-submit-btn");
   if (btn.disabled) return;
   btn.disabled = true;
@@ -1187,7 +1213,7 @@ async function submitEquipeQuickForm(e) {
 }
 
 async function deleteEquipeMember(id) {
-  if (!adminSession || !confirm("Supprimer ce membre de l'équipe ?")) return;
+  if (!isSuperAdminSession() || !confirm("Supprimer ce membre de l'équipe ?")) return;
   const prevSnapshot = JSON.parse(JSON.stringify(appData.rpe || []));
   appData.rpe = (appData.rpe || []).filter(r => String(r.ID) !== String(id));
   renderEquipe();
@@ -1388,6 +1414,7 @@ function initPasteZones() {
   const equipeZone = document.getElementById("equipe-paste-zone");
   if (equipeZone) {
     equipeZone.addEventListener("paste", e => {
+      if (!isSuperAdminSession()) return;
       const items = (e.clipboardData || e.originalEvent.clipboardData).items;
       for (let i = 0; i < items.length; i++) {
         if (items[i].type.indexOf("image") !== -1) {
@@ -2372,7 +2399,7 @@ function removePrevUploadedImage(mode, idx) {
 }
 
 function uploadPreventionImageFile(file, mode) {
-  if (!file || !adminSession) return;
+  if (!file || !isSuperAdminSession()) return;
   const reader = new FileReader();
   reader.onload = async ev => {
     showSyncPill("⏳ Optimisation et envoi de l'image...");
@@ -2613,7 +2640,7 @@ function openPreventionArticle(id, startInEditMode = false) {
   if (!p) return;
 
   activePreventionId = String(p.ID);
-  isEditingPreventionDetail = Boolean(startInEditMode && adminSession);
+  isEditingPreventionDetail = Boolean(startInEditMode && isSuperAdminSession());
 
   if (!isEditingPreventionDetail) {
     trackPreventionConsultation();
@@ -2828,7 +2855,7 @@ function renderPreventionDetailPage() {
       <div style="display:flex; gap:6px; flex-wrap:wrap;">
         <button type="button" class="btn-edit" onclick="sharePreventionArticle('${escapeAttr(p.ID)}')">📤 Partager</button>
         <button type="button" class="btn-wa-share" onclick="sharePreventionOnWhatsApp('${escapeAttr(p.ID)}')">💬 WhatsApp</button>
-        ${adminSession ? `
+        ${isSuperAdminSession() ? `
           <button type="button" class="btn-edit" onclick="openPreventionArticle('${escapeAttr(p.ID)}', true)">✏️ Modifier</button>
           <button type="button" class="btn-del" onclick="deletePreventionFromDetail('${escapeAttr(p.ID)}')">🗑️ Supprimer</button>
         ` : ""}
@@ -2865,7 +2892,7 @@ function renderPreventionDetailPage() {
 
 async function submitPrevDetailEdit(e, id) {
   e.preventDefault();
-  if (!adminSession) return;
+  if (!isSuperAdminSession()) return;
   const themeVal = resolveSelectedPrevTheme("detail");
   if (!themeVal) {
     alert("⚠️ Merci de choisir ou saisir un thème.");
@@ -2924,7 +2951,7 @@ async function submitPrevDetailEdit(e, id) {
 }
 
 async function deletePreventionFromDetail(id) {
-  if (!adminSession || !confirm("Supprimer définitivement cette fiche prévention ?")) return;
+  if (!isSuperAdminSession() || !confirm("Supprimer définitivement cette fiche prévention ?")) return;
   const prevSnapshot = JSON.parse(JSON.stringify(appData.prevention || []));
   appData.prevention = (appData.prevention || []).filter(p => String(p.ID) !== String(id));
   closePreventionArticle();
@@ -2976,7 +3003,7 @@ function handlePrevBackdropClick(e) {
 function togglePrevQuickAdd(force) {
   const box = document.getElementById("prev-quick-add-box");
   const show = force !== undefined ? force : box.classList.contains("hidden");
-  if (show && !adminSession) return;
+  if (show && !isSuperAdminSession()) return;
   box.classList.toggle("hidden", !show);
   if (show) {
     uploadedPrevImages = [];
@@ -2987,7 +3014,7 @@ function togglePrevQuickAdd(force) {
 
 async function submitPrevQuickForm(e) {
   e.preventDefault();
-  if (!adminSession) return;
+  if (!isSuperAdminSession()) return;
   const themeVal = resolveSelectedPrevTheme("quick");
   if (!themeVal) {
     alert("⚠️ Merci de choisir ou saisir un thème.");
@@ -3242,15 +3269,16 @@ async function deleteFaqFromPage(id) {
 
 // ================= 7. ADMINISTRATION RPE =================
 function selectAdminTabByName(tabName) {
-  currentAdminTab = tabName;
+  const safeTab = (SUPER_ADMIN_ONLY_TABS.includes(tabName) && !isSuperAdminSession()) ? "questions" : tabName;
+  currentAdminTab = safeTab;
   const bar = document.getElementById("admin-tabs-bar");
   if (bar) {
     bar.querySelectorAll(".chip").forEach(btn => {
       const onclickStr = btn.getAttribute("onclick") || "";
-      btn.classList.toggle("active", onclickStr.includes(`'${tabName}'`));
+      btn.classList.toggle("active", onclickStr.includes(`'${safeTab}'`));
     });
   }
-  renderAdminTab(tabName);
+  renderAdminTab(safeTab);
 }
 
 function renderAdminStats() {
@@ -3307,7 +3335,7 @@ async function submitAdminLogin(e) {
 
   try {
     if (!API_URL) {
-      adminSession = { identifiant, motDePasse, nomAffiche: identifiant || "Admin RPE (Démo)", role: "Admin" };
+      adminSession = { identifiant, motDePasse, nomAffiche: identifiant || "Admin RPE (Démo)", role: "SuperAdmin" };
       adminDashboardData = {
         actualites: appData.actualites,
         agenda: appData.agenda,
@@ -3319,7 +3347,7 @@ async function submitAdminLogin(e) {
         stats: []
       };
       closeAdminLoginModal();
-      document.getElementById("admin-welcome-msg").textContent = `Connecté en tant que ${adminSession.nomAffiche}`;
+      document.getElementById("admin-welcome-msg").textContent = formatAdminWelcomeText();
       renderAll();
       renderAdminStats();
       navigateTo("admin");
@@ -3340,7 +3368,7 @@ async function submitAdminLogin(e) {
       adminDashboardData = json.adminData;
       if (json.publicData) applyPublicPayload(json.publicData);
       closeAdminLoginModal();
-      document.getElementById("admin-welcome-msg").textContent = `Connecté en tant que ${adminSession.nomAffiche}`;
+      document.getElementById("admin-welcome-msg").textContent = formatAdminWelcomeText();
       renderAll();
       renderAdminStats();
       navigateTo("admin");
@@ -3383,6 +3411,10 @@ function logoutAdmin() {
 
 function switchAdminTab(tab, btn) {
   if (!adminSession) return;
+  if (SUPER_ADMIN_ONLY_TABS.includes(tab) && !isSuperAdminSession()) {
+    alert("🔒 Cet espace est réservé aux SuperAdmin.");
+    return;
+  }
   currentAdminTab = tab;
   btn.parentElement.querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
   btn.classList.add("active");
@@ -3392,6 +3424,10 @@ function switchAdminTab(tab, btn) {
 function renderAdminTab(tab) {
   const box = document.getElementById("admin-tab-content");
   if (!box || !adminDashboardData || !adminSession) return;
+  if (SUPER_ADMIN_ONLY_TABS.includes(tab) && !isSuperAdminSession()) {
+    tab = "questions";
+    currentAdminTab = "questions";
+  }
 
   if (tab === "themes") {
     renderAdminThemesTab(box);
@@ -3472,6 +3508,10 @@ function renderAdminTab(tab) {
 
 function openAdminItemForm(table, id) {
   if (!adminSession || !adminDashboardData) return;
+  if (SUPER_ADMIN_ONLY_TABS.includes(table) && !isSuperAdminSession()) {
+    alert("🔒 Cette action est réservée aux SuperAdmin.");
+    return;
+  }
   const slot = document.getElementById("admin-item-editor-slot");
   if (!slot) return;
   const list = adminDashboardData[table.toLowerCase()] || [];
@@ -3583,6 +3623,10 @@ function openAdminItemForm(table, id) {
 async function adminSaveItem(e, table, id) {
   e.preventDefault();
   if (!adminSession) return;
+  if (SUPER_ADMIN_ONLY_TABS.includes(table) && !isSuperAdminSession()) {
+    alert("🔒 Cette action est réservée aux SuperAdmin.");
+    return;
+  }
   const submitBtn = e.target.querySelector('button[type="submit"]');
   if (submitBtn && submitBtn.disabled) return;
   if (submitBtn) {
@@ -3647,7 +3691,12 @@ async function adminSaveItem(e, table, id) {
 }
 
 async function adminDeleteItem(table, id) {
-  if (!adminSession || !confirm("Confirmer la suppression définitive ?")) return;
+  if (!adminSession) return;
+  if (SUPER_ADMIN_ONLY_TABS.includes(table) && !isSuperAdminSession()) {
+    alert("🔒 Cette suppression est réservée aux SuperAdmin.");
+    return;
+  }
+  if (!confirm("Confirmer la suppression définitive ?")) return;
   if (!API_URL) {
     syncLocalDemoAfterChange(table, "delete", id, null);
     renderAdminTab(currentAdminTab);
@@ -4524,7 +4573,7 @@ function resetThemeCustomDates() {
 }
 
 async function saveThemeConfigToServer() {
-  if (!adminSession) return;
+  if (!isSuperAdminSession()) return;
   const btn = document.getElementById("btn-save-theme-config");
   const fb = document.getElementById("theme-save-feedback");
   if (btn && btn.disabled) return;
@@ -4569,7 +4618,7 @@ async function saveThemeConfigToServer() {
 }
 
 function renderAdminThemesTab(box) {
-  if (!adminSession) return;
+  if (!isSuperAdminSession()) return;
   const now = new Date();
   const year = now.getFullYear();
   const autoId = resolveThemeForDate(now, themeConfig);
@@ -5753,13 +5802,22 @@ function renderAdminActivityTab(box) {
 
 function renderAdminAccountTab(box) {
   if (!adminSession || !box) return;
+  const isSuper = isSuperAdminSession();
+  const roleLabel = isSuper ? "👑 SuperAdmin (accès complet)" : "🛡️ RPE_Admin (gestion du quotidien)";
+  const scopeDesc = isSuper
+    ? "Tous les droits : Menu, Agenda, Info flash, Actualités, Docs & CR, Sondages, Questions/FAQ, Journal d'activité, Prévention, Équipe RPE, Écoles et Thèmes."
+    : "Gestion du quotidien : Menu de la semaine, Agenda, Info flash, Actualités, Docs & CR, Sondages éclairs, Questions reçues / FAQ, Journal d'activité et votre mot de passe.";
   box.innerHTML = `
     <div class="card" style="max-width:520px;">
-      <h3 style="color:var(--primary-dark); margin-bottom:4px;">🔑 Personnaliser mon mot de passe RPE</h3>
-      <p style="font-size:0.84rem; color:var(--text-muted); margin-bottom:14px;">
+      <h3 style="color:var(--primary-dark); margin-bottom:4px;">🔑 Mon compte RPE</h3>
+      <p style="font-size:0.84rem; color:var(--text-muted); margin-bottom:10px;">
         Connecté en tant que <strong>${escapeHtml(adminSession.nomAffiche)}</strong> (identifiant : <code>${escapeHtml(adminSession.identifiant)}</code>).
-        Vous pouvez remplacer votre mot de passe provisoire par un mot de passe personnel.
       </p>
+      <div style="background:var(--primary-light); border:1px solid #B6E0E7; border-radius:10px; padding:10px 12px; margin-bottom:14px; font-size:0.82rem;">
+        <div style="font-weight:700; color:var(--primary-dark); margin-bottom:3px;">${roleLabel}</div>
+        <div style="color:var(--text-muted);">${scopeDesc}</div>
+      </div>
+      <h4 style="color:var(--primary-dark); margin-bottom:8px; font-size:0.92rem;">Personnaliser mon mot de passe</h4>
       <form id="change-own-pwd-form" onsubmit="submitChangeOwnPassword(event)">
         <div class="form-group">
           <label>Mot de passe actuel *</label>
