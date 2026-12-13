@@ -2427,9 +2427,30 @@ function matchesPrevNiveau(ficheNiveau, selectedNiveau) {
   return true;
 }
 
+const LEGACY_REDUNDANT_PREV_IDS = ["PREV-001", "PREV-002", "PREV-003", "PREV-004"];
+const LEGACY_REDUNDANT_PREV_TITLES = [
+  "les règles d'or de mon intimité",
+  "la météo des émotions",
+  "dire non au harcèlement et aux moqueries",
+  "le réseau des adultes de confiance"
+];
+
+function isLegacyRedundantPrevPost(p) {
+  if (!p) return false;
+  const id = String(p.ID || "").trim().toUpperCase();
+  if (LEGACY_REDUNDANT_PREV_IDS.includes(id)) return true;
+  const title = String(p.Titre_Fiche || "").trim().toLowerCase();
+  return LEGACY_REDUNDANT_PREV_TITLES.includes(title);
+}
+
+function getCustomRpePreventionPosts() {
+  return (appData.prevention || []).filter(p => !isLegacyRedundantPrevPost(p));
+}
+
 function renderPreventionFilterBar() {
   const bar = document.getElementById("prevention-filter-bar");
-  const themes = getExistingPreventionThemes();
+  const customPosts = getCustomRpePreventionPosts();
+  const themes = Array.from(new Set(customPosts.map(p => String(p.Theme || "").trim()).filter(Boolean)));
   if (currentPrevTheme !== "Tous" && !themes.includes(currentPrevTheme)) {
     currentPrevTheme = "Tous";
   }
@@ -2455,6 +2476,7 @@ function renderPrevention() {
     renderPreventionThemePage();
   }
   renderPreventionFilterBar();
+  const extraSection = document.getElementById("prev-rpe-extra-section");
   const container = document.getElementById("prevention-list");
   if (!container) return;
 
@@ -2462,12 +2484,16 @@ function renderPrevention() {
     renderPreventionDetailPage();
   }
 
-  if (isLoadingPublicData && !hasLoadedLiveData) {
-    container.innerHTML = `<div class="card"><p style="color:var(--text-muted);">⏳ Chargement des fiches prévention...</p></div>`;
+  const allCustom = getCustomRpePreventionPosts();
+  if (extraSection) {
+    extraSection.classList.toggle("hidden", allCustom.length === 0);
+  }
+  if (allCustom.length === 0) {
+    container.innerHTML = "";
     return;
   }
 
-  let list = appData.prevention || [];
+  let list = allCustom;
   if (currentPrevTheme !== "Tous") {
     list = list.filter(p => String(p.Theme || "").trim() === currentPrevTheme);
   }
@@ -5936,7 +5962,7 @@ function sharePreventionThemeOnWhatsApp(themeId) {
 }
 
 function getRelatedSheetPostsForTheme(themeObj) {
-  const allPosts = appData.prevention || [];
+  const allPosts = getCustomRpePreventionPosts();
   const kws = (themeObj.matchKeywords || []).map(k => k.toLowerCase());
   const exact = String(themeObj.sheetThemeName || themeObj.title || "").toLowerCase();
   return allPosts.filter(p => {
