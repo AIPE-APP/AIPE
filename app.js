@@ -305,7 +305,8 @@ async function restoreAdminSessionIfAny() {
       body: JSON.stringify({
         action: "loginAdmin",
         identifiant: saved.identifiant,
-        motDePasse: saved.motDePasse
+        motDePasse: saved.motDePasse,
+        fromRestore: true
       })
     });
     const json = await res.json();
@@ -6140,20 +6141,26 @@ function markLocalPasswordPersonalized(identifiant) {
 
 function shouldPromptFirstPasswordChange(sessionObj) {
   if (!sessionObj || !sessionObj.identifiant) return false;
+  try {
+    if (localStorage.getItem(getLocalPwdPersonalizedKey(sessionObj.identifiant)) === "1") {
+      return false;
+    }
+  } catch (e) {}
   if (typeof sessionObj.mustChangePassword === "boolean") {
     return sessionObj.mustChangePassword;
   }
-  try {
-    return localStorage.getItem(getLocalPwdPersonalizedKey(sessionObj.identifiant)) !== "1";
-  } catch (e) {
-    return false;
-  }
+  return true;
 }
 
 function openFirstPasswordModal() {
   if (!adminSession) return;
   const backdrop = document.getElementById("first-pwd-backdrop");
   if (!backdrop) return;
+  // Proposition unique : on enregistre immédiatement qu'elle a été affichée pour ce compte
+  adminSession.mustChangePassword = false;
+  markLocalPasswordPersonalized(adminSession.identifiant);
+  try { sessionStorage.setItem(ADMIN_SESSION_STORAGE_KEY, JSON.stringify(adminSession)); } catch (se) {}
+
   const nameEl = document.getElementById("first-pwd-welcome-name");
   if (nameEl) nameEl.textContent = adminSession.nomAffiche || adminSession.identifiant;
   const form = document.getElementById("first-pwd-form");
@@ -6169,9 +6176,15 @@ function openFirstPasswordModal() {
 
 function closeFirstPasswordModal() {
   const backdrop = document.getElementById("first-pwd-backdrop");
+  const wasOpen = Boolean(backdrop && backdrop.classList.contains("open"));
   if (backdrop) {
     backdrop.classList.remove("open");
     resetPasswordFieldsIn(backdrop);
+  }
+  if (wasOpen && adminSession) {
+    adminSession.mustChangePassword = false;
+    markLocalPasswordPersonalized(adminSession.identifiant);
+    try { sessionStorage.setItem(ADMIN_SESSION_STORAGE_KEY, JSON.stringify(adminSession)); } catch (se) {}
   }
 }
 
