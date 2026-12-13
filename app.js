@@ -1,8 +1,8 @@
 /**
- * CONFIGURATION DE L'APPLICATION AIPE FERRIÈRES-EN-BRIE (V10)
- * URL /exec de votre déploiement Google Apps Script :
+ * CONFIGURATION DE L'APPLICATION AIPE FERRIÈRES-EN-BRIE (V20 — Environnement officiel AIPE)
+ * URL /exec du déploiement Google Apps Script (compte aipe.appli@gmail.com) :
  */
-const API_URL = "https://script.google.com/macros/s/AKfycbyOkbHVL8dKjeQKUttSy2OkCkTk3JqhG_TiiD6cYV9a3fkso3_DDkYyjWUxMgIcS1AdCw/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbw9VeLBKWZTwDyS_Ul9rNR7zqAUI9ko159DjFIqdP1u508sCesT-nxkkfXyu9e1lkvzBQ/exec";
 
 const HELLOASSO_URL = "https://www.helloasso.com/associations/liste-independante-de-parents-d-eleves-de-primaire-et-maternelle-de-ferrieres-en-brie/adhesions/bulletin-d-adhesion";
 
