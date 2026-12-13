@@ -978,7 +978,12 @@
         </div>
         <div class="form-group">
           <label>Mot de passe</label>
-          <input type="password" id="login-pwd" class="form-control" required autocomplete="current-password">
+          <div class="pwd-input-wrap">
+            <input type="password" id="login-pwd" class="form-control" required autocomplete="current-password">
+            <button type="button" class="pwd-toggle-btn" onclick="togglePasswordVisibility('login-pwd', this)" aria-label="Afficher le mot de passe" aria-pressed="false" title="Afficher / masquer le mot de passe">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
         </div>
         <button type="submit" id="btn-login-submit" class="btn-primary" style="width:100%;">Se connecter</button>
       </form>
@@ -996,11 +1001,21 @@
       <form id="first-pwd-form" onsubmit="submitFirstPasswordChange(event)">
         <div class="form-group">
           <label>Nouveau mot de passe (6 caractères minimum) *</label>
-          <input type="password" id="first-pwd-new" class="form-control" required minlength="6" autocomplete="new-password" placeholder="Choisissez un mot de passe personnel">
+          <div class="pwd-input-wrap">
+            <input type="password" id="first-pwd-new" class="form-control" required minlength="6" autocomplete="new-password" placeholder="Choisissez un mot de passe personnel">
+            <button type="button" class="pwd-toggle-btn" onclick="togglePasswordVisibility('first-pwd-new', this)" aria-label="Afficher le mot de passe" aria-pressed="false" title="Afficher / masquer le mot de passe">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
         </div>
         <div class="form-group">
           <label>Confirmer le nouveau mot de passe *</label>
-          <input type="password" id="first-pwd-confirm" class="form-control" required minlength="6" autocomplete="new-password" placeholder="Retapez le même mot de passe">
+          <div class="pwd-input-wrap">
+            <input type="password" id="first-pwd-confirm" class="form-control" required minlength="6" autocomplete="new-password" placeholder="Retapez le même mot de passe">
+            <button type="button" class="pwd-toggle-btn" onclick="togglePasswordVisibility('first-pwd-confirm', this)" aria-label="Afficher le mot de passe" aria-pressed="false" title="Afficher / masquer le mot de passe">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
         </div>
         <button type="submit" id="btn-first-pwd-submit" class="btn-primary" style="width:100%;">💾 Enregistrer mon nouveau mot de passe</button>
         <p id="first-pwd-feedback" style="margin-top:8px; font-size:0.83rem; font-weight:700;"></p>

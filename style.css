@@ -3621,3 +3621,47 @@ body[data-fx="couleurs"] .theme-hero-decor {
   border-radius: 999px;
   font-size: 0.74rem;
 }
+
+
+/* ================= V24 : BOUTON ŒIL AFFICHER / MASQUER MOT DE PASSE ================= */
+.pwd-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.pwd-input-wrap .form-control {
+  padding-right: 44px;
+}
+
+.pwd-toggle-btn {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 34px;
+  height: 34px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.pwd-toggle-btn:hover,
+.pwd-toggle-btn:focus-visible {
+  color: var(--primary-dark);
+  background: var(--primary-light);
+  outline: none;
+}
+
+.pwd-toggle-btn svg {
+  width: 20px;
+  height: 20px;
+  pointer-events: none;
+}

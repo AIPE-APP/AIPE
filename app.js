@@ -3475,8 +3475,37 @@ function openAdminGate() {
   document.getElementById("admin-login-backdrop").classList.add("open");
 }
 
+const PWD_EYE_OPEN_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
+const PWD_EYE_OFF_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`;
+
+function togglePasswordVisibility(inputId, btn) {
+  const inp = document.getElementById(inputId);
+  if (!inp) return;
+  const showing = inp.type === "text";
+  inp.type = showing ? "password" : "text";
+  if (btn) {
+    btn.innerHTML = showing ? PWD_EYE_OPEN_SVG : PWD_EYE_OFF_SVG;
+    btn.setAttribute("aria-label", showing ? "Afficher le mot de passe" : "Masquer le mot de passe");
+    btn.setAttribute("aria-pressed", showing ? "false" : "true");
+  }
+}
+
+function resetPasswordFieldsIn(container) {
+  if (!container) return;
+  container.querySelectorAll('.pwd-input-wrap input').forEach(inp => { inp.type = "password"; });
+  container.querySelectorAll('.pwd-toggle-btn').forEach(btn => {
+    btn.innerHTML = PWD_EYE_OPEN_SVG;
+    btn.setAttribute("aria-label", "Afficher le mot de passe");
+    btn.setAttribute("aria-pressed", "false");
+  });
+}
+
 function closeAdminLoginModal() {
-  document.getElementById("admin-login-backdrop").classList.remove("open");
+  const backdrop = document.getElementById("admin-login-backdrop");
+  if (backdrop) {
+    backdrop.classList.remove("open");
+    resetPasswordFieldsIn(backdrop);
+  }
 }
 
 async function submitAdminLogin(e) {
@@ -6018,15 +6047,24 @@ function renderAdminAccountTab(box) {
       <form id="change-own-pwd-form" onsubmit="submitChangeOwnPassword(event)">
         <div class="form-group">
           <label>Mot de passe actuel *</label>
-          <input type="password" id="own-pwd-current" class="form-control" required autocomplete="current-password">
+          <div class="pwd-input-wrap">
+            <input type="password" id="own-pwd-current" class="form-control" required autocomplete="current-password">
+            <button type="button" class="pwd-toggle-btn" onclick="togglePasswordVisibility('own-pwd-current', this)" aria-label="Afficher le mot de passe" aria-pressed="false" title="Afficher / masquer le mot de passe">${PWD_EYE_OPEN_SVG}</button>
+          </div>
         </div>
         <div class="form-group">
           <label>Nouveau mot de passe (6 caractères minimum) *</label>
-          <input type="password" id="own-pwd-new" class="form-control" required minlength="6" autocomplete="new-password">
+          <div class="pwd-input-wrap">
+            <input type="password" id="own-pwd-new" class="form-control" required minlength="6" autocomplete="new-password">
+            <button type="button" class="pwd-toggle-btn" onclick="togglePasswordVisibility('own-pwd-new', this)" aria-label="Afficher le mot de passe" aria-pressed="false" title="Afficher / masquer le mot de passe">${PWD_EYE_OPEN_SVG}</button>
+          </div>
         </div>
         <div class="form-group">
           <label>Confirmer le nouveau mot de passe *</label>
-          <input type="password" id="own-pwd-confirm" class="form-control" required minlength="6" autocomplete="new-password">
+          <div class="pwd-input-wrap">
+            <input type="password" id="own-pwd-confirm" class="form-control" required minlength="6" autocomplete="new-password">
+            <button type="button" class="pwd-toggle-btn" onclick="togglePasswordVisibility('own-pwd-confirm', this)" aria-label="Afficher le mot de passe" aria-pressed="false" title="Afficher / masquer le mot de passe">${PWD_EYE_OPEN_SVG}</button>
+          </div>
         </div>
         <button type="submit" id="btn-change-own-pwd" class="btn-primary">💾 Mettre à jour mon mot de passe</button>
         <p id="own-pwd-feedback" style="margin-top:8px; font-size:0.83rem; font-weight:700;"></p>
@@ -6131,7 +6169,10 @@ function openFirstPasswordModal() {
 
 function closeFirstPasswordModal() {
   const backdrop = document.getElementById("first-pwd-backdrop");
-  if (backdrop) backdrop.classList.remove("open");
+  if (backdrop) {
+    backdrop.classList.remove("open");
+    resetPasswordFieldsIn(backdrop);
+  }
 }
 
 async function submitFirstPasswordChange(e) {
