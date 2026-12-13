@@ -314,7 +314,8 @@ async function restoreAdminSessionIfAny() {
         identifiant: saved.identifiant,
         motDePasse: saved.motDePasse,
         nomAffiche: json.admin.nomAffiche,
-        role: json.admin.role
+        role: json.admin.role,
+        mustChangePassword: json.admin.mustChangePassword
       };
       sessionStorage.setItem(ADMIN_SESSION_STORAGE_KEY, JSON.stringify(adminSession));
       adminDashboardData = json.adminData;
@@ -359,12 +360,49 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 });
 
+let deleteConfirmResolver = null;
+
+function confirmDeleteAction(itemLabel, warningText = "Cette suppression est définitive et ne pourra pas être annulée.") {
+  return new Promise(resolve => {
+    const backdrop = document.getElementById("delete-confirm-backdrop");
+    if (!backdrop) {
+      resolve(window.confirm(`⚠️ Êtes-vous vraiment sûr(e) de vouloir supprimer : ${itemLabel || "cet élément"} ?\n\n${warningText}`));
+      return;
+    }
+    deleteConfirmResolver = resolve;
+    const itemEl = document.getElementById("delete-confirm-item");
+    const warnEl = document.getElementById("delete-confirm-warning");
+    if (itemEl) itemEl.textContent = itemLabel || "Cet élément";
+    if (warnEl) warnEl.textContent = warningText;
+    backdrop.classList.add("open");
+    setTimeout(() => {
+      const cancelBtn = document.getElementById("btn-delete-cancel");
+      if (cancelBtn) cancelBtn.focus();
+    }, 50);
+  });
+}
+
+function resolveDeleteConfirm(confirmed) {
+  const backdrop = document.getElementById("delete-confirm-backdrop");
+  if (backdrop) backdrop.classList.remove("open");
+  if (deleteConfirmResolver) {
+    const fn = deleteConfirmResolver;
+    deleteConfirmResolver = null;
+    fn(Boolean(confirmed));
+  }
+}
+
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") {
+    if (deleteConfirmResolver) {
+      resolveDeleteConfirm(false);
+      return;
+    }
     closeImageLightbox();
     closePreventionBubble();
     closeEventBubble();
     closeAdminLoginModal();
+    closeFirstPasswordModal();
     closePwaGuideModal();
     closePollSummaryModal();
   }
@@ -834,7 +872,10 @@ async function submitHomeActu(e) {
 }
 
 async function deleteHomeActu(id) {
-  if (!isSuperAdminSession() || !confirm("Supprimer cette actualité ?")) return;
+  if (!isSuperAdminSession()) return;
+  const target = (appData.actualites || []).find(a => String(a.ID) === String(id));
+  const ok = await confirmDeleteAction(`Actualité : ${target ? target.Titre : "cet élément"}`);
+  if (!ok) return;
   const prevSnapshot = JSON.parse(JSON.stringify(appData.actualites || []));
   appData.actualites = (appData.actualites || []).filter(a => String(a.ID) !== String(id));
   renderHome();
@@ -1065,7 +1106,10 @@ function updateEquipePhotoPreview(url) {
   }
 }
 
-function clearRpePhotoField() {
+async function clearRpePhotoField() {
+  if (!isSuperAdminSession()) return;
+  const ok = await confirmDeleteAction("La photo de ce membre de l'équipe", "Vous pourrez toujours en importer une nouvelle ensuite.");
+  if (!ok) return;
   document.getElementById("equipe-photo-url").value = "";
   updateEquipePhotoPreview("");
 }
@@ -1246,7 +1290,11 @@ async function submitEquipeQuickForm(e) {
 }
 
 async function deleteEquipeMember(id) {
-  if (!isSuperAdminSession() || !confirm("Supprimer ce membre de l'équipe ?")) return;
+  if (!isSuperAdminSession()) return;
+  const pool = (adminDashboardData && adminDashboardData.rpe) ? adminDashboardData.rpe : (appData.rpe || []);
+  const target = pool.find(m => String(m.ID) === String(id));
+  const ok = await confirmDeleteAction(`Membre de l'équipe : ${target ? target.Prenom_Nom : "ce membre"}`);
+  if (!ok) return;
   const prevSnapshot = JSON.parse(JSON.stringify(appData.rpe || []));
   appData.rpe = (appData.rpe || []).filter(r => String(r.ID) !== String(id));
   renderEquipe();
@@ -2328,7 +2376,11 @@ async function submitEventBubbleEdit(e, eventId) {
 }
 
 async function deleteEventFromBubble(eventId) {
-  if (!adminSession || !confirm("Supprimer définitivement cet événement de l'agenda ?")) return;
+  if (!adminSession) return;
+  const pool = (adminDashboardData && adminDashboardData.agenda) ? adminDashboardData.agenda : (appData.agenda || []);
+  const target = pool.find(ev => String(ev.ID).trim() === String(eventId).trim());
+  const ok = await confirmDeleteAction(`Évènement agenda : ${target ? target.Titre : "cet évènement"}`);
+  if (!ok) return;
   const btn = document.getElementById("bubble-ev-del-btn");
   if (btn && btn.disabled) return;
   if (btn) {
@@ -2450,8 +2502,10 @@ function renderPrevImagePreviews(mode) {
   `).join("");
 }
 
-function removePrevUploadedImage(mode, idx) {
-  if (!adminSession) return;
+async function removePrevUploadedImage(mode, idx) {
+  if (!isSuperAdminSession()) return;
+  const ok = await confirmDeleteAction(`Illustration n°${idx + 1} de la fiche prévention`, "Elle sera retirée de la fiche lors de l'enregistrement.");
+  if (!ok) return;
   if (mode === "detail") {
     editPrevImages.splice(idx, 1);
   } else {
@@ -3013,7 +3067,10 @@ async function submitPrevDetailEdit(e, id) {
 }
 
 async function deletePreventionFromDetail(id) {
-  if (!isSuperAdminSession() || !confirm("Supprimer définitivement cette fiche prévention ?")) return;
+  if (!isSuperAdminSession()) return;
+  const target = (appData.prevention || []).find(p => String(p.ID) === String(id));
+  const ok = await confirmDeleteAction(`Fiche prévention : ${target ? target.Titre_Fiche : "cette fiche"}`);
+  if (!ok) return;
   const prevSnapshot = JSON.parse(JSON.stringify(appData.prevention || []));
   appData.prevention = (appData.prevention || []).filter(p => String(p.ID) !== String(id));
   closePreventionArticle();
@@ -3293,7 +3350,10 @@ async function submitFaqQuickForm(e) {
 }
 
 async function deleteFaqFromPage(id) {
-  if (!adminSession || !confirm("Supprimer cette question de la FAQ ?")) return;
+  if (!adminSession) return;
+  const target = (appData.faq || []).find(f => String(f.ID) === String(id));
+  const ok = await confirmDeleteAction(`Question FAQ : ${target ? target.Question : "cette question"}`);
+  if (!ok) return;
   const prevSnapshot = JSON.parse(JSON.stringify(appData.faq || []));
   appData.faq = (appData.faq || []).filter(f => String(f.ID) !== String(id));
   renderEchanges();
@@ -3455,7 +3515,13 @@ async function submitAdminLogin(e) {
     });
     const json = await res.json();
     if (json.status === "success") {
-      adminSession = { identifiant, motDePasse, nomAffiche: json.admin.nomAffiche, role: json.admin.role };
+      adminSession = {
+        identifiant,
+        motDePasse,
+        nomAffiche: json.admin.nomAffiche,
+        role: json.admin.role,
+        mustChangePassword: json.admin.mustChangePassword
+      };
       try {
         sessionStorage.setItem(ADMIN_SESSION_STORAGE_KEY, JSON.stringify(adminSession));
       } catch (se) {}
@@ -3467,6 +3533,9 @@ async function submitAdminLogin(e) {
       renderAdminStats();
       navigateTo("admin");
       selectAdminTabByName("questions");
+      if (shouldPromptFirstPasswordChange(adminSession)) {
+        openFirstPasswordModal();
+      }
     } else {
       alert("❌ " + json.message);
     }
@@ -3492,6 +3561,7 @@ function logoutAdmin() {
   closeFaqQuickForm();
   closeDocQuickForm();
   closePollQuickForm();
+  closeFirstPasswordModal();
   toggleFlashInfoEditor(false);
   toggleMenuEditor(false);
   togglePrevQuickAdd(false);
@@ -3800,7 +3870,12 @@ async function adminDeleteItem(table, id) {
     alert("🔒 Cette suppression est réservée aux SuperAdmin.");
     return;
   }
-  if (!confirm("Confirmer la suppression définitive ?")) return;
+  const key = table === "Boite_Questions" ? "questions" : table.toLowerCase();
+  const list = (adminDashboardData && Array.isArray(adminDashboardData[key])) ? adminDashboardData[key] : [];
+  const item = list.find(x => String(x.ID) === String(id));
+  const label = item ? (item.Titre || item.Titre_Fiche || item.Question || item.Etablissement || item.Prenom_Nom || ("ID " + id)) : ("ID " + id);
+  const ok = await confirmDeleteAction(`${table} : ${label}`);
+  if (!ok) return;
   if (!API_URL) {
     syncLocalDemoAfterChange(table, "delete", id, null);
     renderAdminTab(currentAdminTab);
@@ -5027,6 +5102,8 @@ async function submitFlashInfo(e) {
 
 async function clearFlashInfo() {
   if (!isSuperAdminSession()) return;
+  const ok = await confirmDeleteAction("Le bandeau Info flash de l'accueil", "Il ne sera plus affiché aux familles (vous pourrez en publier un nouveau à tout moment).");
+  if (!ok) return;
   const prevFlash = appData.flashInfo;
   const config = { active: false, type: "info", text: "", expire: "" };
   appData.flashInfo = JSON.stringify(config);
@@ -5410,7 +5487,10 @@ async function submitDocQuickForm(e) {
 }
 
 async function deleteDocumentItem(id) {
-  if (!isSuperAdminSession() || !confirm("Supprimer ce document ?")) return;
+  if (!isSuperAdminSession()) return;
+  const target = getEffectiveDocuments().find(d => String(d.ID) === String(id));
+  const ok = await confirmDeleteAction(`Document / CR : ${target ? target.Titre : "ce document"}`);
+  if (!ok) return;
   showSyncPill("⏳ Suppression du document...");
   try {
     const res = await fetch(API_URL, {
@@ -5781,7 +5861,13 @@ async function toggleSondageStatusItem(id) {
 }
 
 async function deleteSondageItem(id) {
-  if (!isSuperAdminSession() || !confirm("Supprimer définitivement ce sondage et ses réponses ?")) return;
+  if (!isSuperAdminSession()) return;
+  const target = getEffectiveSondages().find(s => String(s.ID) === String(id));
+  const ok = await confirmDeleteAction(
+    `Sondage : ${target ? target.Titre : "ce sondage"}`,
+    "Toutes les réponses et remarques anonymes associées seront également supprimées définitivement."
+  );
+  if (!ok) return;
   if (String(id).startsWith("LOCAL-")) {
     hasServerSondages = true;
     appData.sondages = [];
@@ -5923,6 +6009,11 @@ function renderAdminAccountTab(box) {
         <div style="font-weight:700; color:var(--primary-dark); margin-bottom:3px;">${roleLabel}</div>
         <div style="color:var(--text-muted);">${scopeDesc}</div>
       </div>
+      ${shouldPromptFirstPasswordChange(adminSession) ? `
+        <div style="background:#FFF7E6; border:1px solid #F5C242; border-radius:10px; padding:9px 12px; margin-bottom:12px; font-size:0.82rem; color:#7A4B00;">
+          ⚠️ <strong>Mot de passe provisoire détecté :</strong> pensez à choisir un mot de passe personnel ci-dessous.
+        </div>
+      ` : ""}
       <h4 style="color:var(--primary-dark); margin-bottom:8px; font-size:0.92rem;">Personnaliser mon mot de passe</h4>
       <form id="change-own-pwd-form" onsubmit="submitChangeOwnPassword(event)">
         <div class="form-group">
@@ -5982,6 +6073,8 @@ async function submitChangeOwnPassword(e) {
     const json = await res.json();
     if (json.status === "success") {
       adminSession.motDePasse = newPwd;
+      adminSession.mustChangePassword = false;
+      markLocalPasswordPersonalized(adminSession.identifiant);
       try { sessionStorage.setItem(ADMIN_SESSION_STORAGE_KEY, JSON.stringify(adminSession)); } catch (se) {}
       if (json.adminData) adminDashboardData = json.adminData;
       e.target.reset();
@@ -5995,6 +6088,132 @@ async function submitChangeOwnPassword(e) {
   } finally {
     if (btn) btn.disabled = false;
   }
+}
+
+function getLocalPwdPersonalizedKey(identifiant) {
+  return "aipe_pwd_personalized_" + String(identifiant || "").trim().toLowerCase();
+}
+
+function markLocalPasswordPersonalized(identifiant) {
+  try {
+    if (identifiant) localStorage.setItem(getLocalPwdPersonalizedKey(identifiant), "1");
+  } catch (e) {}
+}
+
+function shouldPromptFirstPasswordChange(sessionObj) {
+  if (!sessionObj || !sessionObj.identifiant) return false;
+  if (typeof sessionObj.mustChangePassword === "boolean") {
+    return sessionObj.mustChangePassword;
+  }
+  try {
+    return localStorage.getItem(getLocalPwdPersonalizedKey(sessionObj.identifiant)) !== "1";
+  } catch (e) {
+    return false;
+  }
+}
+
+function openFirstPasswordModal() {
+  if (!adminSession) return;
+  const backdrop = document.getElementById("first-pwd-backdrop");
+  if (!backdrop) return;
+  const nameEl = document.getElementById("first-pwd-welcome-name");
+  if (nameEl) nameEl.textContent = adminSession.nomAffiche || adminSession.identifiant;
+  const form = document.getElementById("first-pwd-form");
+  if (form) form.reset();
+  const fb = document.getElementById("first-pwd-feedback");
+  if (fb) fb.textContent = "";
+  backdrop.classList.add("open");
+  setTimeout(() => {
+    const inp = document.getElementById("first-pwd-new");
+    if (inp) inp.focus();
+  }, 80);
+}
+
+function closeFirstPasswordModal() {
+  const backdrop = document.getElementById("first-pwd-backdrop");
+  if (backdrop) backdrop.classList.remove("open");
+}
+
+async function submitFirstPasswordChange(e) {
+  e.preventDefault();
+  if (!adminSession) return;
+  const newPwd = document.getElementById("first-pwd-new").value.trim();
+  const confirmPwd = document.getElementById("first-pwd-confirm").value.trim();
+  const fb = document.getElementById("first-pwd-feedback");
+  const btn = document.getElementById("btn-first-pwd-submit");
+
+  if (newPwd.length < 6) {
+    if (fb) { fb.style.color = "#B82E46"; fb.textContent = "❌ Choisissez au moins 6 caractères."; }
+    return;
+  }
+  if (newPwd !== confirmPwd) {
+    if (fb) { fb.style.color = "#B82E46"; fb.textContent = "❌ Les deux mots de passe ne correspondent pas."; }
+    return;
+  }
+  if (newPwd === String(adminSession.motDePasse || "").trim()) {
+    if (fb) { fb.style.color = "#B82E46"; fb.textContent = "⚠️ Choisissez un mot de passe différent du mot de passe provisoire (ou cliquez sur « Garder mon mot de passe actuel »)."; }
+    return;
+  }
+
+  if (btn) btn.disabled = true;
+  if (fb) { fb.style.color = "var(--primary-dark)"; fb.textContent = "⏳ Enregistrement sécurisé..."; }
+
+  try {
+    if (!API_URL) {
+      adminSession.motDePasse = newPwd;
+      adminSession.mustChangePassword = false;
+      markLocalPasswordPersonalized(adminSession.identifiant);
+      closeFirstPasswordModal();
+      showSyncPill("🔑 Mot de passe enregistré (démo)", true);
+      return;
+    }
+    const res = await fetch(API_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "changeOwnPassword",
+        identifiant: adminSession.identifiant,
+        motDePasse: adminSession.motDePasse,
+        nouveauMotDePasse: newPwd
+      })
+    });
+    const json = await res.json();
+    if (json.status === "success") {
+      adminSession.motDePasse = newPwd;
+      adminSession.mustChangePassword = false;
+      markLocalPasswordPersonalized(adminSession.identifiant);
+      try { sessionStorage.setItem(ADMIN_SESSION_STORAGE_KEY, JSON.stringify(adminSession)); } catch (se) {}
+      if (json.adminData) adminDashboardData = json.adminData;
+      closeFirstPasswordModal();
+      showSyncPill("🔑 Mot de passe personnalisé avec succès !", true);
+      if (currentAdminTab === "compte") renderAdminTab("compte");
+    } else {
+      if (fb) { fb.style.color = "#B82E46"; fb.textContent = "❌ " + (json.message || "Erreur lors de l'enregistrement."); }
+    }
+  } catch (err) {
+    if (fb) { fb.style.color = "#B82E46"; fb.textContent = "❌ Erreur de connexion au serveur."; }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function keepCurrentPasswordPermanently() {
+  if (!adminSession) return;
+  adminSession.mustChangePassword = false;
+  markLocalPasswordPersonalized(adminSession.identifiant);
+  try { sessionStorage.setItem(ADMIN_SESSION_STORAGE_KEY, JSON.stringify(adminSession)); } catch (se) {}
+  closeFirstPasswordModal();
+  if (currentAdminTab === "compte") renderAdminTab("compte");
+  if (!API_URL) return;
+  try {
+    await fetch(API_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "confirmKeepCurrentPassword",
+        identifiant: adminSession.identifiant,
+        motDePasse: adminSession.motDePasse
+      })
+    });
+  } catch (e) {}
 }
 
 // =========================================================================
@@ -6713,8 +6932,10 @@ function renderEventAlbumEditThumbs() {
   `).join("");
 }
 
-function removeEventAlbumPhoto(idx) {
+async function removeEventAlbumPhoto(idx) {
   if (!adminSession) return;
+  const ok = await confirmDeleteAction(`Photo n°${idx + 1} de l'album de l'évènement`, "Elle sera retirée de l'album dès que vous cliquerez sur « Enregistrer l'album ».");
+  if (!ok) return;
   editEventAlbumPhotos.splice(idx, 1);
   renderEventAlbumEditThumbs();
 }
